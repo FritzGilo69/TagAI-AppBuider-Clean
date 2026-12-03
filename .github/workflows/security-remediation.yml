@@ -1,0 +1,46 @@
+name: Temporary dependency security remediation
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/security-remediation.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  remediate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out TagAI
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+
+      - name: Install the current lockfile
+        run: npm ci --include=dev --no-audit --no-fund
+
+      - name: Apply compatible security updates to the lockfile
+        run: npm audit fix --package-lock-only --no-fund
+
+      - name: Verify production dependency advisories are cleared
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Commit the verified lockfile update
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          if git diff --cached --quiet; then
+            echo "No dependency lockfile changes were required."
+          else
+            git commit -m "fix: update vulnerable production dependency"
+            git push origin HEAD:main
+          fi
