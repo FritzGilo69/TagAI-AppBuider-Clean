@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-const appContext = fs.readFileSync(new URL('../context/AppContext.tsx', import.meta.url), 'utf8');
-const server = fs.readFileSync(new URL('../../server.ts', import.meta.url), 'utf8');
+const appContext = fs.readFileSync(new URL('../context/AppContext.tsx', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const server = fs.readFileSync(new URL('../../server.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
 test('Stop aborts active requests but leaves streaming state owned by operation cleanup', () => {
   const start = appContext.indexOf('  const stopStreaming = () => {');
