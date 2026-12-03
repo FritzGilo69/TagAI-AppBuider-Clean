@@ -97,6 +97,13 @@ test('preview static-file route resolves the final file through the project guar
   assert.match(previewRoute, /resolveProjectTarget\(projectPath, path\.join\(requestedFile, 'index\.html'\)/);
 });
 
+test('Ollama Cloud keys reject .env assignment injection characters', () => {
+  const upsert = sliceBetween(serverSource, 'function upsertOllamaCloudKey', 'function clientOllamaCloudKey');
+  assert.match(upsert, /if \(!trimmed \|\| \/\[/);
+  assert.match(upsert, /line breaks, control characters, quotes, or backslashes/);
+  assert.match(upsert, /syncOllamaCloudEnvKey\(activeKey\)/);
+});
+
 test('adding a secondary Ollama Cloud key preserves the selected active credential', () => {
   const upsert = sliceBetween(serverSource, 'function upsertOllamaCloudKey', 'function clientOllamaCloudKey');
   assert.match(upsert, /if \(!store\.activeId\) store\.activeId = entry\.id/);

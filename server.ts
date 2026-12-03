@@ -336,6 +336,11 @@ function syncOllamaCloudEnvKey(key: string | null): void {
 function upsertOllamaCloudKey(keyValue: string, name?: string): StoredOllamaCloudKey {
   const store = getOllamaCloudKeyStore();
   const trimmed = keyValue.trim();
+  // The key is persisted into a quoted .env assignment. Reject characters that
+  // could split or alter that assignment instead of silently rewriting a token.
+  if (!trimmed || /[\\r\\n\\u0000-\\u001f\\u007f"\\\\]/.test(trimmed)) {
+    throw new Error('Ollama Cloud API keys cannot contain line breaks, control characters, quotes, or backslashes.');
+  }
 
   const existing = store.keys.find((entry) => entry.key === trimmed);
   if (existing) {
