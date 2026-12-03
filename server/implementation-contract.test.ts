@@ -280,7 +280,8 @@ test('preview refuses Electron and other native runtimes without OS isolation', 
 
 test('generated preview staging excludes project secrets and credential files', () => {
   const stageFunction = sliceBetween(serverSource, 'function stageGeneratedProjectForPreview', '// Auto-heal: remove duplicate/stray component files');
-  assert.match(stageFunction, /\.env\(\?:\\\.\*\)\?/);
+  assert.ok(stageFunction.includes("env.example"), 'staging must preserve only the documented .env.example template');
+  assert.match(stageFunction, /\.env/);
   assert.match(stageFunction, /\.npmrc/);
   assert.match(stageFunction, /\.netrc/);
   assert.match(stageFunction, /credentials\?/);
