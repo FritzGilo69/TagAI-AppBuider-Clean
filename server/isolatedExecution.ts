@@ -259,6 +259,11 @@ export function copyIsolatedDependencies(sourceRoot: string, destinationRoot: st
   try { visit(rootFd, destinationRoot); } finally { fs.closeSync(rootFd); }
 }
 
+export function isOutputLimitError(error: unknown): boolean {
+  return Boolean(error && typeof error === 'object' && 'code' in error &&
+    (error as { code?: unknown }).code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER');
+}
+
 function commandArgs(command: IsolatedCommand): string[] {
   if (command === 'test') return ['run', 'test'];
   if (command === 'build') return ['run', 'build'];
