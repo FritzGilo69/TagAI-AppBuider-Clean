@@ -176,7 +176,7 @@ test('Git inspection tools are read-only and return bounded repository informati
 
     const status = await executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'git_status' });
     assert.equal(status.success, true);
-    assert.match(String(status.output), /README\\.md/);
+    assert.match(String(status.output), /README\.md/);
 
     const diff = await executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'git_diff' });
     assert.equal(diff.success, true);
