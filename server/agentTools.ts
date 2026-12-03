@@ -114,10 +114,10 @@ export async function executeAgentTool(request: AgentToolRequest): Promise<Recor
       const stat = fs.lstatSync(target.absolute);
       if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 64 * 1024) continue;
       const content = fs.readFileSync(target.absolute, 'utf8');
-      const description = content.match(/^description:\\s*(.+)$/im)?.[1]?.trim().slice(0, 240)
-        || content.split(/\\r?\\n/).find((line) => line.trim() && !line.trim().startsWith('#'))?.trim().slice(0, 240)
+      const description = content.match(/^description:\s*(.+)$/im)?.[1]?.trim().slice(0, 240)
+        || content.split(/\r?\n/).find((line) => line.trim() && !line.trim().startsWith('#'))?.trim().slice(0, 240)
         || 'Project-specific reusable workflow';
-      skills.push({ name: entry.name.replace(/\\.md$/i, ''), path: relativePath, description });
+      skills.push({ name: entry.name.replace(/\.md$/i, ''), path: relativePath, description });
     }
     return { tool: request.tool, success: true, skills };
   }
