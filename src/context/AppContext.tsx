@@ -757,10 +757,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const chatsRef = useRef(chats);
   const chatMessagesRef = useRef(chatMessages);
   const projectFilesByProjectRef = useRef(projectFilesByProject);
+  const activeWorkspaceRef = useRef(activeWorkspace);
+  const currentProjectPathRef = useRef(currentProjectPath);
+  const registerProjectForSyncRef = useRef(registerProjectForSync);
   activeChatIdRef.current = activeChatId;
   chatsRef.current = chats;
   chatMessagesRef.current = chatMessages;
   projectFilesByProjectRef.current = projectFilesByProject;
+  activeWorkspaceRef.current = activeWorkspace;
+  currentProjectPathRef.current = currentProjectPath;
+  registerProjectForSyncRef.current = registerProjectForSync;
 
   const cacheProjectFiles = (projectPath: string, files: ProjectFileNode[]) => {
     const key = normalizeProjectPathKey(projectPath);
@@ -1003,7 +1009,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // Reuse an existing conversation when the saved registry knows the same
       // project by title or id. This keeps its messages while refreshing the
       // authoritative locked path and project metadata from disk/cloud.
-      const resolveProjectChatId = (proj: any, currentChatsList: ChatItem[] = chats) => {
+      const resolveProjectChatId = (proj: any, currentChatsList: ChatItem[] = chatsRef.current) => {
         const projNameLower = String(proj.name || '').toLowerCase();
         const projPathLower = String(proj.projectPath || '').toLowerCase();
         const existingChat = currentChatsList.find(
@@ -1162,23 +1168,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
 
       // If there is a saved project, activate it so preview is instantly available
-      const latestProj = allProjects.find((proj) => resolveProjectChatId(proj) === activeChatId)
-        || allProjects.find((proj) => currentProjectPath && proj.projectPath?.toLowerCase() === currentProjectPath.toLowerCase())
+      const latestProj = allProjects.find((proj) => resolveProjectChatId(proj) === activeChatIdRef.current)
+        || allProjects.find((proj) => currentProjectPathRef.current && proj.projectPath?.toLowerCase() === currentProjectPathRef.current.toLowerCase())
         || allProjects[0];
       if (latestProj) {
         if (projectLoadRequestRef.current > 0 || activeChatIdRef.current !== initialActiveChatId) return;
         const latestId = resolveProjectChatId(latestProj);
-        const currentProjectChat = chats.find((chat) => chat.id === activeChatIdRef.current && chat.kind === 'project');
+        const currentProjectChat = chatsRef.current.find((chat) => chat.id === activeChatIdRef.current && chat.kind === 'project');
         if (currentProjectChat && !allProjects.some((proj) => resolveProjectChatId(proj) === currentProjectChat.id)) return;
         const latestPath = latestProj.projectPath || `C:\\Projects\\${latestProj.slug || latestProj.name}`;
         // The saved session is authoritative. Restoration may add projects and
         // files, but it must not unexpectedly replace the user's last view.
-        const hasSavedProjectChat = chats.some((chat) => chat.id === activeChatId && chat.kind === 'project')
-          || allProjects.some((proj) => resolveProjectChatId(proj) === activeChatId);
+        const hasSavedProjectChat = chatsRef.current.some((chat) => chat.id === activeChatIdRef.current && chat.kind === 'project')
+          || allProjects.some((proj) => resolveProjectChatId(proj) === activeChatIdRef.current);
         // Only change activeChatId if there's no active project chat at all
         // This prevents losing transient project chats (ones without a locked path)
-        const hasAnyActiveChatInLocalStorage = activeChatId && chats.some((chat) => chat.id === activeChatId);
-        if (activeWorkspace === 'project' && !hasSavedProjectChat && !hasAnyActiveChatInLocalStorage) setActiveChatId(latestId);
+        const hasAnyActiveChatInLocalStorage = activeChatIdRef.current && chatsRef.current.some((chat) => chat.id === activeChatIdRef.current);
+        if (activeWorkspaceRef.current === 'project' && !hasSavedProjectChat && !hasAnyActiveChatInLocalStorage) setActiveChatId(latestId);
         if (activeWorkspace === 'project' && !localStorage.getItem('tagai_current_project_path')) setCurrentProjectPath(latestPath);
         if (activeWorkspace === 'project' && !localStorage.getItem('tagai_workspace_view')) setWorkspaceView('preview');
         // Re-open the actual saved folder on startup. Never reconstruct a
@@ -1196,7 +1202,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             const inspectedFiles = mapInspectedProjectFiles(latestId, latestPath, inspection.files as InspectedProjectFile[]);
             setProjectFiles(inspectedFiles);
             cacheProjectFiles(latestPath, inspectedFiles);
-            registerProjectForSync(
+            registerProjectForSyncRef.current(
               latestProj.name,
               latestPath,
               inspectedFiles.map((file) => ({ name: file.name, path: file.path, sizeBytes: file.sizeBytes }))
