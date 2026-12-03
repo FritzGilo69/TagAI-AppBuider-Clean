@@ -7,6 +7,33 @@
 
 TagAI is a local Node.js/TypeScript AI-assisted workspace application.
 
+## Reusable project agent skills
+
+TagAI supports project-local reusable agent workflows in `.tagai/skills/`. Add either a folder containing `SKILL.md` or a standalone Markdown file:
+
+```text
+.tagai/
+  skills/
+    code-review/
+      SKILL.md
+    test-guidance.md
+```
+
+A skill can begin with a short description and then provide the workflow:
+
+```markdown
+---
+description: Review changes for correctness and regressions
+---
+# Code review
+
+- Inspect the relevant implementation and tests.
+- Check edge cases and security boundaries.
+- Report findings with file paths and concrete evidence.
+```
+
+The Agent can discover skills with `list_skills` and load a relevant workflow with `read_skill`. Skill files are read-only to the agent, limited to 64 KB, and symbolic links are ignored or rejected. Skills are project instructions, not a security boundary: they cannot grant extra tools or override TagAI safety and permission rules. The same discovery and read operations are exposed through TagAI's local MCP server.
+
 ## Requirements
 
 - Node.js 22 LTS (or a compatible version supported by the dependencies)

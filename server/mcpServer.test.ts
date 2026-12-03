@@ -8,7 +8,7 @@ test('MCP initialize negotiates supported protocol and advertises only safe capa
   const result = response.body?.result as any;
   assert.equal(result.protocolVersion, '2025-03-26');
   assert.equal(result.capabilities.tools.listChanged, false);
-  assert.match(result.instructions, /Most tools are read-only/);
+  assert.match(result.instructions, /Most tools are read-only/);\n  assert.match(result.instructions, /tagai_rag_index writes only the private \.tagai index metadata/);
   assert.match(result.instructions, /tagai_rag_index creates or refreshes only/);
   assert.match(result.instructions, /loopback Ollama/);
   assert.match(result.instructions, /Git mutation tools are not exposed/);
@@ -62,4 +62,19 @@ test('MCP notifications receive HTTP 202 without a JSON-RPC body', async () => {
   const response = await handleMcpRequest({ jsonrpc: '2.0', method: 'notifications/initialized' });
   assert.equal(response.status, 202);
   assert.equal(response.body, undefined);
+});
+
+
+test('MCP exposes project skills as read-only tools and forwards skill names safely', async () => {
+  let captured: any;
+  const response = await handleMcpRequest({
+    jsonrpc: '2.0', id: 'skill-1', method: 'tools/call',
+    params: { name: 'tagai_read_skill', arguments: { projectPath: '/safe/project', name: 'review' } },
+  }, async (request: any) => {
+    captured = request;
+    return { success: true, name: 'review', content: '# Review' };
+  });
+  assert.equal(captured.tool, 'read_skill');
+  assert.deepEqual(captured.input, { name: 'review' });
+  assert.equal((response.body?.result as any).structuredContent.name, 'review');
 });

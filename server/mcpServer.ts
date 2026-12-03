@@ -51,7 +51,7 @@ export async function handleMcpRequest(
           protocolVersion: requestedVersion,
           capabilities: { tools: { listChanged: false } },
           serverInfo: { name: 'tagai-appbuilder', version: '1.27.0' },
-          instructions: 'TagAI exposes bounded, project-scoped inspection tools. All tools are read-only. tagai_rag_index creates or refreshes only .tagai/rag-index.json inside the selected project and sends source chunks only to a loopback Ollama embedding endpoint. Writes to project source files, arbitrary shell execution, package installation, and remote network access are not exposed. Git mutation tools are not exposed. All calls require the TagAI session credential and an explicit absolute projectPath.',
+          instructions: 'TagAI exposes bounded, project-scoped inspection tools. Most tools are read-only; tagai_rag_index writes only the private .tagai index metadata. tagai_rag_index creates or refreshes only .tagai/rag-index.json inside the selected project and sends source chunks only to a loopback Ollama embedding endpoint. Writes to project source files, arbitrary shell execution, package installation, and remote network access are not exposed. Git mutation tools are not exposed. All calls require the TagAI session credential and an explicit absolute projectPath.',
         },
       },
     };
