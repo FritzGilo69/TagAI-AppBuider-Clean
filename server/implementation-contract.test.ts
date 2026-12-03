@@ -110,14 +110,15 @@ test('Agent page uses a real model response and does not simulate tool completio
   const agentPage = fs.readFileSync(path.join(process.cwd(), 'src/components/pages/AgentPage.tsx'), 'utf8');
   assert.match(agentPage, /fetch\('\/api\/chat'/);
   assert.match(agentPage, /parseAgentPlanResponse\(rawText\)/);
-  assert.match(agentPage, /Server-enforced tools are available/);
+  assert.match(agentPage, /Automated project execution is disabled until an OS-level sandbox is available/);
   assert.match(agentPage, /fetch\('\/api\/agent\/tool'/);
   assert.match(serverSource, /app\.post\('\/api\/agent\/tool'/);
   assert.match(serverSource, /controller\.abort\(\)/);
   assert.match(serverSource, /verifyProjectCheckpoint\(CHECKPOINTS_DIR, projectPath, projectId, checkpointId\)/);
   assert.match(agentPage, /permissionMode === 'Plan'/);
   assert.doesNotMatch(agentPage, /handleApproveStep|setTimeout\(/);
-  assert.match(agentPage, /action\.tool === 'run_check' && result\.success === true/);
+  assert.doesNotMatch(agentPage, /run_check/);
+  assert.match(agentPage, /Automated checks were not run/);
   assert.match(agentPage, /checkpointId/);
   assert.match(agentPage, /restoreResponse/);
   assert.match(agentPage, /Execute plan with 3B \(Auto\)/);
