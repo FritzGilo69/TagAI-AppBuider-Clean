@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { createHash, randomBytes } from 'crypto';
-import { isInside, resolveProjectTarget } from './paths.ts';
+import { hasDeniedPathParts, isInside, resolveProjectTarget } from './paths.ts';
 import { ProjectFileTransactionError, writeProjectFilesTransaction, type ProjectWriteEntry } from './projectFiles.ts';
 
 const MAX_FILES = 500;

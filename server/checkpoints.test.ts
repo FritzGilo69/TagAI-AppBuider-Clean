@@ -19,10 +19,21 @@ test('checkpoint snapshots hash files and exclude credentials, dependencies and 
   fs.writeFileSync(path.join(project, '.env'), 'TOKEN=secret');
   fs.writeFileSync(path.join(project, 'node_modules', 'dep.js'), 'dependency');
   fs.writeFileSync(path.join(project, 'dist', 'bundle.js'), 'build');
+  fs.mkdirSync(path.join(project, 'secrets'));
+  fs.mkdirSync(path.join(project, '.kube'));
+  fs.writeFileSync(path.join(project, 'credentials.json'), '{"token":"private"}');
+  fs.writeFileSync(path.join(project, 'secrets', 'service-account.json'), '{"private_key":"private"}');
+  fs.writeFileSync(path.join(project, '.kube', 'config'), 'private kube config');
+  fs.writeFileSync(path.join(project, 'id_ed25519'), 'private key');
   const checkpoint = createProjectCheckpoint(storage, project, 'Project-1', 'Project One', 'Before changes');
   assert.equal(checkpoint.fileCount, 1);
   assert.ok(checkpoint.files[0].sha256.length === 64);
   assert.ok(checkpoint.excluded.some((entry) => entry === '.env'));
+  for (const privatePath of ['credentials.json', 'secrets', '.kube', 'id_ed25519']) {
+    assert.ok(checkpoint.excluded.some((entry) => entry === privatePath || entry.startsWith(`${privatePath}/`)), `checkpoint did not exclude ${privatePath}`);
+  }
+  const checkpointFiles = checkpoint.files.map((entry) => entry.path);
+  assert.equal(checkpointFiles.some((entry) => /credentials|secrets|service-account|\.kube|id_ed25519/i.test(entry)), false);
   assert.equal(fs.readFileSync(path.join(storage, 'checkpoints', 'project-1', checkpoint.id, 'files', 'src.ts'), 'utf8'), 'export const value = 1;');
 });
 
