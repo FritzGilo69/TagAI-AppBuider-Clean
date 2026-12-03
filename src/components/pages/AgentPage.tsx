@@ -280,7 +280,9 @@ export const AgentPage: React.FC = () => {
         if (action.tool === 'read_file') {
           const content = String(result.content || '');
           compactResult = JSON.stringify({ success: result.success, path: result.path, startLine: result.startLine, endLine: result.endLine, totalLines: result.totalLines, nextStartLine: result.nextStartLine, content: content.slice(0, 4800), contentTruncated: content.length > 4800 });
-        } else if (action.tool === 'list_skills') {\n          compactResult = JSON.stringify({ success: result.success, skills: result.skills || [] }).slice(0, 5000);\n        } else if (action.tool === 'read_skill') {\n          compactResult = JSON.stringify({ success: result.success, name: result.name, path: result.path, content: String(result.content || '').slice(0, 6000) });\n        } else if (action.tool === 'list_files') {
+        } else if (action.tool === 'list_skills') {
+          compactResult = JSON.stringify({ success: result.success, skills: result.skills || [] }).slice(0, 5000);\n        } else if (action.tool === 'read_skill') {
+          compactResult = JSON.stringify({ success: result.success, name: result.name, path: result.path, content: String(result.content || '').slice(0, 6000) });\n        } else if (action.tool === 'list_files') {
           compactResult = JSON.stringify({ success: result.success, files: (result.files || []).slice(0, 100), truncated: result.truncated });
         } else if (action.tool === 'search_text') {
           compactResult = JSON.stringify({ success: result.success, matches: (result.matches || []).slice(0, 25), truncated: result.truncated });
