@@ -52,7 +52,7 @@ export const StatusBar: React.FC = () => {
     setAutoRoute(next);
     try {
       localStorage.setItem('tagai_auto_route', JSON.stringify(next));
-    } catch {}
+    } catch { /* Storage can be unavailable in restricted browser contexts. */ }
   };
 
   const handleCleanVram = async () => {
@@ -63,7 +63,7 @@ export const StatusBar: React.FC = () => {
       fetchHw();
       setCleanedToast(true);
       setTimeout(() => setCleanedToast(false), 2500);
-    } catch {}
+    } catch { /* Hardware cleanup is best-effort; the UI state is reset below. */ }
     finally {
       setCleaning(false);
     }
