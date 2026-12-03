@@ -115,3 +115,10 @@ test('global Host validation runs before API, Vite, and static SPA handling', ()
   assert.ok(guard > 0 && api > guard && vite > guard && staticFiles > guard);
   assert.match(server, /import \{[\s\S]*?requireAllowedHost[\s\S]*?\} from '\.\/server\/security\.ts'/);
 });
+
+
+test('MCP authentication and loopback rejection run before JSON body parsing', () => {
+  const gate = server.indexOf("app.use('/mcp', rejectNonLoopback, requireSession)");
+  const parser = server.indexOf('app.use(express.json({ limit: \'10mb\' }))');
+  assert.ok(gate > 0 && parser > gate, 'unauthenticated MCP bodies must be rejected before Express buffers JSON');
+});

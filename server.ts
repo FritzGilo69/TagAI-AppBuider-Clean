@@ -111,6 +111,9 @@ app.use('/api', requireSession);
 
 // Body parsing happens only after authentication so unauthenticated callers
 // cannot force the server to buffer 2 MB payloads.
+// Authenticate and reject non-loopback MCP requests before parsing their bodies.
+// This prevents unauthenticated clients from consuming the JSON body-buffer limit.
+app.use('/mcp', rejectNonLoopback, requireSession);
 app.use(express.json({ limit: '10mb' }));
 
 app.use(createLocalGenerationRouter());
@@ -147,9 +150,8 @@ app.post('/api/agent/tool', async (req: Request, res: Response) => {
 
 
 
-// Stateless MCP Streamable HTTP endpoint. It shares TagAI's per-session
-// credential gate and exposes only the existing project-scoped read-only tools.
-app.use('/mcp', rejectNonLoopback, requireSession);
+// Stateless MCP Streamable HTTP endpoint. It exposes bounded project inspection
+// and local semantic search; indexing writes only the project's .tagai metadata.
 app.post('/mcp', async (req: Request, res: Response) => {
   const response = await handleMcpRequest(req.body);
   if (response.body) return res.status(response.status).json(response.body);

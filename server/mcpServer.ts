@@ -51,14 +51,14 @@ export async function handleMcpRequest(
           protocolVersion: requestedVersion,
           capabilities: { tools: { listChanged: false } },
           serverInfo: { name: 'tagai-appbuilder', version: '1.27.0' },
-          instructions: 'TagAI exposes project-scoped, read-only inspection tools. All calls require the TagAI session credential and an explicit absolute projectPath. File writes, shell execution, package installation, network access, and Git mutations are not exposed.',
+          instructions: 'TagAI exposes bounded, project-scoped inspection tools. Most tools are read-only. tagai_rag_index creates or refreshes only .tagai/rag-index.json inside the selected project and sends source chunks only to a loopback Ollama embedding endpoint. No source-file writes, arbitrary shell execution, package installation, remote network access, or Git mutations are exposed. All calls require the TagAI session credential and an explicit absolute projectPath.',
         },
       },
     };
   }
   if (request.method === 'ping') return { status: 200, body: { jsonrpc: '2.0', id, result: {} } };
   if (request.method === 'tools/list') {
-    return { status: 200, body: { jsonrpc: '2.0', id, result: { tools: TOOL_DEFINITIONS.map((item) => ({ name: item.name, description: item.description, inputSchema: item.inputSchema, annotations: { readOnlyHint: item.tool !== 'rag_index', destructiveHint: false, idempotentHint: true, openWorldHint: false } })) } } };
+    return { status: 200, body: { jsonrpc: '2.0', id, result: { tools: TOOL_DEFINITIONS.map((item) => ({ name: item.name, description: item.description, inputSchema: item.inputSchema, annotations: { readOnlyHint: item.tool !== 'rag_index', destructiveHint: false, idempotentHint: item.tool !== 'rag_index', openWorldHint: false } })) } } };
   }
   if (request.method === 'tools/call') {
     const name = String(params.name || '');

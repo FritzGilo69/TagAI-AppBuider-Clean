@@ -8,7 +8,9 @@ test('MCP initialize negotiates supported protocol and advertises only safe capa
   const result = response.body?.result as any;
   assert.equal(result.protocolVersion, '2025-03-26');
   assert.equal(result.capabilities.tools.listChanged, false);
-  assert.match(result.instructions, /read-only/);
+  assert.match(result.instructions, /Most tools are read-only/);
+  assert.match(result.instructions, /tagai_rag_index creates or refreshes only/);
+  assert.match(result.instructions, /loopback Ollama/);
   assert.match(result.instructions, /Git mutations are not exposed/);
 });
 
@@ -29,6 +31,7 @@ test('MCP tools/list exposes project-scoped tools without destructive capabiliti
   assert.ok(tools.every((tool: any) => tool.annotations.destructiveHint === false));
   assert.ok(tools.filter((tool: any) => tool.name !== 'tagai_rag_index').every((tool: any) => tool.annotations.readOnlyHint === true));
   assert.equal(tools.find((tool: any) => tool.name === 'tagai_rag_index').annotations.readOnlyHint, false);
+  assert.equal(tools.find((tool: any) => tool.name === 'tagai_rag_index').annotations.idempotentHint, false);
   assert.equal(tools.some((tool: any) => /write|shell|exec|commit|push/i.test(tool.name)), false);
 });
 
