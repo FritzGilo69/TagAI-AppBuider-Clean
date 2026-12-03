@@ -145,7 +145,9 @@ test('read_file supports bounded line windows for small-model context management
 test('agent test check inventory includes the repository script-test suite', () => {
   const root = makeProject();
   try {
-    fs.mkdirSync(path.join(root, 'scripts'));
+    fs.mkdirSync(path.join(root, 'scripts'), { recursive: true });
+    fs.mkdirSync(path.join(root, 'server'), { recursive: true });
+    fs.mkdirSync(path.join(root, 'src'), { recursive: true });
     fs.writeFileSync(path.join(root, 'scripts', 'offline.test.mjs'), 'import test from "node:test";');
     fs.writeFileSync(path.join(root, 'server', 'server.test.ts'), 'import test from "node:test";');
     fs.writeFileSync(path.join(root, 'src', 'app.test.ts'), 'import test from "node:test";');
