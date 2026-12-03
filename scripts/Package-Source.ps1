@@ -19,7 +19,7 @@ if ($output.Equals($projectRoot, [System.StringComparison]::OrdinalIgnoreCase)) 
     throw 'OutputPath cannot be the project root.'
 }
 
-$excludedDirectories = @('.git', 'node_modules', 'dist', 'build', 'coverage', '.tagai-npm-cache', '.aistudio', '.vite', 'scratch', 'TagAI-Windows')
+$excludedDirectories = @('.git', 'node_modules', 'dist', 'build', 'coverage', '.tagai-npm-cache', '.aistudio', '.tagai_storage', '.tagai', '.vite', 'scratch', 'TagAI-Windows')
 $files = Get-ChildItem -LiteralPath $projectRoot -File -Recurse -Force | Where-Object {
     $item = $_
     $relative = $item.FullName.Substring($projectRoot.Length).TrimStart('\', '/')

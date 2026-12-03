@@ -13,8 +13,9 @@ test('source packager explicitly includes .env.example and excludes real secrets
   assert.match(script, /Required \.env\.example is missing/);
   assert.match(script, /Archive validation failed: \.env\.example is missing/);
   assert.match(script, /Archive validation failed: a private \.env file was included/);
+  const exclusionLine = script.split(/\r?\n/).find((line) => line.includes('$excludedDirectories =')) || '';
   for (const excluded of ['node_modules', '.git', '.tagai-npm-cache', '.tagai_storage', '.tagai', 'dist', 'build']) {
-    assert.ok(script.includes(`'${excluded}'`), `missing exclusion for ${excluded}`);
+    assert.ok(exclusionLine.includes(`'${excluded}'`), `missing source-archive exclusion for ${excluded}`);
   }
   assert.match(script, /private TagAI data directory was included/);
 });
