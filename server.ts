@@ -1381,7 +1381,7 @@ function autoHealSyntaxGlitch(code: string, loader: 'tsx' | 'ts' | 'jsx' | 'js')
   try {
     transformSync(code, { loader, format: 'esm', sourcemap: false });
     return code;
-  } catch {}
+  } catch { /* Invalid source falls through to targeted syntax-repair strategies. */ }
 
   const lines = code.split('\n');
 
@@ -1420,7 +1420,7 @@ function autoHealSyntaxGlitch(code: string, loader: 'tsx' | 'ts' | 'jsx' | 'js')
           try {
             transformSync(candidateCode, { loader, format: 'esm', sourcemap: false });
             return candidateCode;
-          } catch {}
+          } catch { /* Candidate patch is still invalid; try the next repair. */ }
         }
       }
     }
@@ -1441,7 +1441,7 @@ function autoHealSyntaxGlitch(code: string, loader: 'tsx' | 'ts' | 'jsx' | 'js')
       const candidateCode = working + '\n' + suffix;
       transformSync(candidateCode, { loader, format: 'esm', sourcemap: false });
       return candidateCode;
-    } catch {}
+    } catch { /* No safe end-of-file repair was found. */ }
   }
 
   return code;
