@@ -29,6 +29,9 @@ test('credential and system locations are denied', () => {
   assert.equal(hasDeniedPathParts('C:\\Projects\\demo-app\\secrets.yaml'), true);
   assert.equal(hasDeniedPathParts('C:\\Projects\\demo-app\\private.pem'), true);
   assert.equal(hasDeniedPathParts('C:\\Projects\\demo-app\\signing-key.p12'), true);
+  assert.equal(hasDeniedPathParts('C:\\Projects\\demo-app\\secrets\\keys.json'), true);
+  assert.equal(hasDeniedPathParts('C:\\Projects\\demo-app\\api-keys.json'), true);
+  assert.equal(hasDeniedPathParts('C:\\Projects\\demo-app\\.env.production\\value.json'), true);
   assert.equal(hasDeniedPathParts('C:\\Projects\\demo-app\\settings.json'), false);
 });
 

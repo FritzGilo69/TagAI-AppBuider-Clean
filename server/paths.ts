@@ -65,9 +65,10 @@ export function hasDeniedPathParts(absolute: string): boolean {
   if (DENIED_BASENAMES.has(basename)) return true;
   // Common project-local credential bundles are often JSON/YAML/TOML rather
   // than .env files. Keep these out of agent reads, search, and RAG indexing.
-  if (/(^|[._-])(credentials?|secrets?|service[-_]?account)([._-]|$)/i.test(basename)) return true;
+  const sensitiveName = /(^|[._-])(?:credentials?|secrets?|service[-_]?account|api[-_]?keys?|private[-_]?keys?|tokens?)([._-]|$)/i;
+  if (segments.some((segment) => sensitiveName.test(segment))) return true;
   if (/\.(?:pem|key|p12|pfx|p7b|p7c|jks|keystore)$/i.test(basename)) return true;
-  if (/^\.env(?:\.|$)/i.test(basename) && basename !== '.env.example') return true;
+  if (segments.some((segment) => /^\.env(?:\.|$)/i.test(segment) && segment !== '.env.example')) return true;
   if (WINDOWS_DEVICE_NAMES.test(basename.replace(/\.[^.]*$/, ''))) return true;
 
   // Only the first directory below the drive letter identifies a protected root.
