@@ -3717,7 +3717,7 @@ app.post('/api/chat', async (req: Request, res: Response) => {
     let visionImage: { mimeType: string; base64: string } | null = null;
     if (rawImageDataUrl) {
       const match = rawImageDataUrl.match(/^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/]+=*)$/i);
-      if (!match || match[2].length > 11_200_000) return res.status(413).json({ error: 'Unsupported or oversized image. Use PNG, JPEG, WebP, or GIF under 8 MB.' });
+      if (!match || match[2].length > 8_500_000) return res.status(413).json({ error: 'Unsupported or oversized image. Use PNG, JPEG, WebP, or GIF under 6 MB.' });
       visionImage = { mimeType: match[1].toLowerCase(), base64: match[2] };
       if (!cleanMsg) return res.status(400).json({ error: 'Add a prompt describing what you want to know about the image.' });
     }
@@ -3726,6 +3726,12 @@ app.post('/api/chat', async (req: Request, res: Response) => {
     }
     console.log('[server] /api/chat request received:', { messageLength: cleanMsg.length, workspace });
     const currentWorkspace = workspace || 'chat';
+    if (visionImage && (selectedModel?.provider === 'Ollama' || selectedModel?.provider === 'Ollama Cloud')) {
+      const visionModelPattern = /(?:llava|bakllava|moondream|minicpm[-:]?v|qwen2?\.5[-:]?vl|qwen3[-:]?vl|llama3\.2[-:]?vision|gemma3|granite3\.2[-:]?vision|mistral[-:]?small3\.1)/i;
+      if (!visionModelPattern.test(String(selectedModel.id || selectedModel.name || ''))) {
+        return res.status(400).json({ error: 'The selected Ollama model is not identified as vision-capable. Select a vision model such as LLaVA, Qwen2.5-VL, Gemma 3, or Llama 3.2 Vision.' });
+      }
+    }
     if (visionImage && !(
       selectedModel?.provider === 'Google Gemini' ||
       selectedModel?.provider === 'Ollama' ||

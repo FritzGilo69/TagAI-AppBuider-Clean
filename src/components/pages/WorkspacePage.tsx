@@ -3213,7 +3213,7 @@ export const WorkspacePage: React.FC = () => {
               const file = imageItem?.getAsFile();
               if (!file) return;
               event.preventDefault();
-              if (file.size > 8 * 1024 * 1024) { window.alert('Image is too large. Choose an image under 8 MB.'); return; }
+              if (file.size > 6 * 1024 * 1024) { window.alert('Image is too large. Choose an image under 6 MB.'); return; }
               const reader = new FileReader();
               reader.onload = () => { if (typeof reader.result === 'string') setAttachedImage(reader.result); };
               reader.readAsDataURL(file);
@@ -3267,7 +3267,7 @@ export const WorkspacePage: React.FC = () => {
                 event.target.value = '';
                 if (!file) return;
                 if (!file.type.startsWith('image/')) { window.alert('Choose an image file.'); return; }
-                if (file.size > 8 * 1024 * 1024) { window.alert('Image is too large. Choose an image under 8 MB.'); return; }
+                if (file.size > 6 * 1024 * 1024) { window.alert('Image is too large. Choose an image under 6 MB.'); return; }
                 const reader = new FileReader();
                 reader.onload = () => { if (typeof reader.result === 'string') setAttachedImage(reader.result); };
                 reader.readAsDataURL(file);
