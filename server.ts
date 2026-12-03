@@ -3818,7 +3818,7 @@ app.post('/api/chat', async (req: Request, res: Response) => {
                 `Isolated test command: ${isolatedResult.success ? 'PASSED' : 'FAILED'} (exit code: ${isolatedResult.exitCode ?? 'terminated'}; ${isolatedResult.durationMs} ms; ${isolatedResult.backend}).`,
                 isolatedResult.output,
                 isolatedResult.truncated ? '[Output truncated at the configured limit.]' : '',
-              ].filter(Boolean).join('\\n');
+              ].filter(Boolean).join('\n');
             } catch (executionError: any) {
               diagnosticOutput = `Isolated test execution unavailable or terminated: ${executionError?.message || 'unknown isolation error'}`;
             }
