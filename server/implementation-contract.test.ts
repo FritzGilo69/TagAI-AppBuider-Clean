@@ -287,7 +287,7 @@ test('generated preview staging excludes project secrets and credential files', 
   assert.match(stageFunction, /credentials\?/);
   assert.match(stageFunction, /secrets\?/);
   assert.match(stageFunction, /service\[-_\]\?account/);
-  assert.match(stageFunction, /\.pem\|key\|p12/);
+  assert.ok(stageFunction.includes('(?:pem|key|p12'), 'staging must exclude private-key and certificate extensions');
   assert.match(stageFunction, /\.ssh/);
   assert.match(stageFunction, /\.aws/);
 });
