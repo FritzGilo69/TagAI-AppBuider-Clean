@@ -15,7 +15,7 @@ TagAI is a local Node.js/TypeScript AI-assisted workspace application.
 
 ## Creating a clean source ZIP
 
-On Windows, run `npm run package:source` from the project root. The packager explicitly includes the hidden `.env.example` template, excludes real `.env` files, dependencies, build output, and local caches, and inspects the resulting ZIP before replacing the output archive.
+On Windows, run `npm run package:source` from the project root. The packager explicitly includes the hidden `.env.example` template, excludes real `.env` files, dependencies, build output, local caches, `.tagai_storage` credentials/settings/conversation data, and `.tagai` project/RAG metadata, and inspects the resulting ZIP before replacing the output archive.
 
 ## Install and run
 

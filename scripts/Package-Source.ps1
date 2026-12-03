@@ -63,8 +63,8 @@ try {
     if ($entries | Where-Object { $_ -match '(^|/)\.env(?:\.|$)' -and $_ -ne '.env.example' }) {
         throw 'Archive validation failed: a private .env file was included.'
     }
-    if ($entries | Where-Object { $_ -match '(^|/)(node_modules|\.git|\.tagai-npm-cache)(/|$)' }) {
-        throw 'Archive validation failed: an excluded dependency/cache directory was included.'
+    if ($entries | Where-Object { $_ -match '(^|/)(node_modules|\.git|\.tagai-npm-cache|\.tagai_storage|\.tagai)(/|$)' }) {
+        throw 'Archive validation failed: an excluded dependency, cache, or private TagAI data directory was included.'
     }
 } finally {
     $check.Dispose()
