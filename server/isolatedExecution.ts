@@ -185,7 +185,8 @@ export function copyIsolatedDependencies(sourceRoot: string, destinationRoot: st
           }
         } catch { continue; }
         const relativeName = entry.name;
-        const isEnvironmentFile = /^\\.env(?:\\..*)?$/i.test(relativeName) && relativeName.toLowerCase() !== '.env.example';
+        const lowerName = relativeName.toLowerCase();
+        const isEnvironmentFile = lowerName === '.env' || (lowerName.startsWith('.env.') && lowerName !== '.env.example');
         if (BLOCKED_DIRS.has(relativeName.toLowerCase()) || BLOCKED_FILES.has(relativeName.toLowerCase()) || BLOCKED_SECRET_NAME.test(relativeName) || BLOCKED_KEY_EXT.test(relativeName) || isEnvironmentFile) continue;
         if (childStat.isDirectory()) {
           visit(resolved, destination);
