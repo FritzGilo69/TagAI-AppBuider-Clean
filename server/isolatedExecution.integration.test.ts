@@ -11,7 +11,7 @@ test('real bubblewrap execution enforces network, host-file, environment, depend
   skip: process.platform !== 'linux' || process.env.TAGAI_RUN_BWRAP_INTEGRATION !== '1',
 }, async (t) => {
   const bwrap = process.env.TAGAI_BWRAP_PATH || '/usr/bin/bwrap';
-  const namespaceProbe = spawnSync(bwrap, ['--unshare-user', '--unshare-net', '--uid', '0', '--gid', '0', '--ro-bind', '/usr', '/usr', '--proc', '/proc', '--dev', '/dev', '--', '/usr/bin/true'], { encoding: 'utf8', timeout: 5_000 });
+  const namespaceProbe = spawnSync(bwrap, ['--unshare-user', '--unshare-pid', '--unshare-net', '--unshare-ipc', '--unshare-uts', '--uid', '0', '--gid', '0', '--cap-drop', 'ALL', '--ro-bind', '/usr', '/usr', '--proc', '/proc', '--dev', '/dev', '--', '/usr/bin/true'], { encoding: 'utf8', timeout: 5_000 });
   if (namespaceProbe.status !== 0) {
     const reason = String(namespaceProbe.stderr || namespaceProbe.error?.message || 'namespace capability probe failed').trim();
     t.skip(`Host does not permit required Linux namespaces; real execution was not exercised: ${reason}`);
