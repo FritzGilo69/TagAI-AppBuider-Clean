@@ -148,12 +148,14 @@ test('agent test check inventory includes the repository script-test suite', () 
     fs.mkdirSync(path.join(root, 'scripts'), { recursive: true });
     fs.mkdirSync(path.join(root, 'server'), { recursive: true });
     fs.mkdirSync(path.join(root, 'src'), { recursive: true });
+    fs.mkdirSync(path.join(root, 'src', 'utils'), { recursive: true });
     fs.writeFileSync(path.join(root, 'scripts', 'offline.test.mjs'), 'import test from "node:test";');
     fs.writeFileSync(path.join(root, 'server', 'server.test.ts'), 'import test from "node:test";');
     fs.writeFileSync(path.join(root, 'src', 'app.test.ts'), 'import test from "node:test";');
+    fs.writeFileSync(path.join(root, 'src', 'utils', 'app.test.ts'), 'import test from "node:test";');
     fs.writeFileSync(path.join(root, 'root.test.ts'), 'import test from "node:test";');
     const files = collectAgentTestFiles(root).map((file) => path.relative(root, file).split(path.sep).join('/'));
-    assert.deepEqual(files.sort(), ['scripts/offline.test.mjs', 'server/server.test.ts'].sort());
+    assert.deepEqual(files.sort(), ['scripts/offline.test.mjs', 'server/server.test.ts', 'src/utils/app.test.ts'].sort());
     assert.ok(files.includes('scripts/offline.test.mjs'), 'script regression tests must not be silently skipped');
     assert.ok(files.includes('server/server.test.ts'));
     assert.ok(!files.includes('root.test.ts'));
