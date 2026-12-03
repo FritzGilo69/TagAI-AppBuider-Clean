@@ -66,7 +66,7 @@ export function buildBubblewrapArgs(snapshotPath: string, nodeModulesPath: strin
     '--bind', snapshotPath, '/workspace',
     '--chdir', '/workspace',
   );
-  if (nodeModulesPath) args.push('--ro-bind', nodeModulesPath, '/workspace/node_modules');
+  if (nodeModulesPath) args.push('--dir', '/workspace/node_modules', '--ro-bind', nodeModulesPath, '/workspace/node_modules');
   return args;
 }
 
@@ -109,8 +109,6 @@ export function createIsolatedProjectSnapshot(sourceRoot: string, destinationRoo
     }
   };
   visit(root, destinationRoot);
-  // The read-only dependency mount must cover an existing empty mountpoint.
-  fs.mkdirSync(path.join(destinationRoot, 'node_modules'), { mode: 0o700 });
   return { files, bytes };
 }
 
