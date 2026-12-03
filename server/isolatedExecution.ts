@@ -113,9 +113,12 @@ function copyOpenedRegularFile(input: number, destination: string, budget: CopyB
     fs.fchmodSync(output, stat.mode & 0o111 ? 0o700 : 0o600);
   } finally { if (output !== undefined) fs.closeSync(output); }
 }
-function copyRegularFileNoFollow(source: string, destination: string, budget: CopyBudget): void {
+function copyRegularFileNoFollow(source: string, destination: string, budget: CopyBudget, expectedDevice?: number): void {
   const input = fs.openSync(source, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
-  try { copyOpenedRegularFile(input, destination, budget); } finally { fs.closeSync(input); }
+  try {
+    if (expectedDevice !== undefined && fs.fstatSync(input).dev !== expectedDevice) return;
+    copyOpenedRegularFile(input, destination, budget);
+  } finally { fs.closeSync(input); }
 }
 function openRegularFileUnderRoot(rootFd: number, relativePath: string, rootDevice: number): number | null {
   const parts = relativePath.split(path.sep).filter(Boolean);
@@ -143,6 +146,8 @@ function openRegularFileUnderRoot(rootFd: number, relativePath: string, rootDevi
  * so directory swaps and symlink races cannot redirect traversal outside the root.
  */
 export function createIsolatedProjectSnapshot(sourceRoot: string, destinationRoot: string): CopyBudget {
+  const suppliedRootStat = fs.lstatSync(sourceRoot);
+  if (!suppliedRootStat.isDirectory() || suppliedRootStat.isSymbolicLink()) throw new Error('Project root must be a regular directory.');
   const root = fs.realpathSync.native(sourceRoot);
   const rootStat = fs.lstatSync(root);
   if (!rootStat.isDirectory() || rootStat.isSymbolicLink()) throw new Error('Project root must be a regular directory.');
@@ -175,11 +180,11 @@ export function createIsolatedProjectSnapshot(sourceRoot: string, destinationRoo
             visitFd(childFd, destination, relative);
           } finally { fs.closeSync(childFd); }
         } else if (entry.isFile()) {
-          copyRegularFileNoFollow(source, destination, budget);
+          copyRegularFileNoFollow(source, destination, budget, rootDevice);
         }
       }
     };
-    try { visitFd(rootFd, destinationRoot); }
+    try { visitFd(rootFd, destinationRoot);
     finally { fs.closeSync(rootFd); }
     return budget;
   }
