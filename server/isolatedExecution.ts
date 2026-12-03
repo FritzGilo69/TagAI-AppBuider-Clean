@@ -40,7 +40,7 @@ export function getIsolationUnavailableReason(platform = process.platform, bwrap
   return null;
 }
 
-export function buildBubblewrapArgs(snapshotPath: string, nodeModulesPath: string | null, nodePath = '/usr/local/bin:/usr/bin:/bin'): string[] {
+export function buildBubblewrapArgs(snapshotPath: string, nodePath = '/usr/local/bin:/usr/bin:/bin'): string[] {
   const args = [
     '--die-with-parent', '--new-session',
     '--unshare-user', '--uid', '0', '--gid', '0', '--unshare-pid', '--unshare-net', '--unshare-ipc', '--unshare-uts',
@@ -54,6 +54,7 @@ export function buildBubblewrapArgs(snapshotPath: string, nodeModulesPath: strin
     else if (stat.isDirectory()) args.push('--ro-bind', dir, dir);
   }
   args.push(
+    '--clearenv',
     '--proc', '/proc',
     '--dev', '/dev',
     '--tmpfs', '/tmp',
@@ -67,7 +68,6 @@ export function buildBubblewrapArgs(snapshotPath: string, nodeModulesPath: strin
     '--bind', snapshotPath, '/workspace',
     '--chdir', '/workspace',
   );
-  if (nodeModulesPath) args.push('--dir', '/workspace/node_modules', '--ro-bind', nodeModulesPath, '/workspace/node_modules');
   return args;
 }
 
@@ -76,41 +76,119 @@ function isExcluded(relativePath: string, name: string, isDirectory: boolean): b
   const parts = normalized.split('/');
   if (parts.some((part) => BLOCKED_DIRS.has(part.toLowerCase()))) return true;
   if (BLOCKED_FILES.has(name.toLowerCase())) return true;
-  if (/(^|\/)\.env(?:\..*)?$/.test(normalized) && name !== '.env.example') return true;
+  if (/(^|\\/)\\.env(?:\\..*)?$/.test(normalized) && name !== '.env.example') return true;
   if (BLOCKED_SECRET_NAME.test(name) || BLOCKED_KEY_EXT.test(name)) return true;
   if (isDirectory && name.toLowerCase() === 'node_modules') return true;
   return false;
 }
 
-/** Copy only regular files/directories. Symlinks, sockets, devices and FIFOs are never staged. */
-export function createIsolatedProjectSnapshot(sourceRoot: string, destinationRoot: string): { files: number; bytes: number } {
+interface CopyBudget { files: number; bytes: number; }
+function withinDirectory(root: string, candidate: string): boolean {
+  const relative = path.relative(root, candidate);
+  return relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
+}
+
+/** Copy an already-opened regular file without following a last-component symlink. */
+function copyRegularFileNoFollow(source: string, destination: string, budget: CopyBudget): void {
+  const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0);
+  const input = fs.openSync(source, flags);
+  let output: number | undefined;
+  try {
+    const stat = fs.fstatSync(input);
+    if (!stat.isFile() || stat.nlink > 1) return;
+    if (++budget.files > MAX_SNAPSHOT_FILES || (budget.bytes += stat.size) > MAX_SNAPSHOT_BYTES) {
+      throw new Error('Project and dependency snapshot exceeds the configured file or size limit.');
+    }
+    output = fs.openSync(destination, fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_WRONLY, 0o600);
+    const buffer = Buffer.allocUnsafe(64 * 1024);
+    let position = 0;
+    while (position < stat.size) {
+      const count = fs.readSync(input, buffer, 0, Math.min(buffer.length, stat.size - position), position);
+      if (count === 0) throw new Error('A project file changed while its isolated snapshot was being copied.');
+      let written = 0;
+      while (written < count) written += fs.writeSync(output, buffer, written, count - written);
+      position += count;
+    }
+    fs.fchmodSync(output, stat.mode & 0o111 ? 0o700 : 0o600);
+  } finally {
+    if (output !== undefined) fs.closeSync(output);
+    fs.closeSync(input);
+  }
+}
+
+/** Copy a project tree without following links or copying multiply-linked files. */
+export function createIsolatedProjectSnapshot(sourceRoot: string, destinationRoot: string): CopyBudget {
   const root = fs.realpathSync.native(sourceRoot);
   const rootStat = fs.lstatSync(root);
   if (!rootStat.isDirectory() || rootStat.isSymbolicLink()) throw new Error('Project root must be a regular directory.');
   fs.mkdirSync(destinationRoot, { recursive: false, mode: 0o700 });
-  let files = 0;
-  let bytes = 0;
+  const budget: CopyBudget = { files: 0, bytes: 0 };
   const visit = (sourceDir: string, destinationDir: string, relativeDir = '') => {
+    const currentReal = fs.realpathSync.native(sourceDir);
+    if (!withinDirectory(root, currentReal) || fs.lstatSync(sourceDir).isSymbolicLink()) {
+      throw new Error('Project directory changed or escaped its root while snapshotting.');
+    }
     for (const entry of fs.readdirSync(sourceDir, { withFileTypes: true })) {
       const relative = relativeDir ? path.join(relativeDir, entry.name) : entry.name;
       if (entry.isSymbolicLink() || isExcluded(relative, entry.name, entry.isDirectory())) continue;
       const source = path.join(sourceDir, entry.name);
       const destination = path.join(destinationDir, entry.name);
       const stat = fs.lstatSync(source);
-      if (stat.isDirectory()) {
+      if (stat.isDirectory() && !stat.isSymbolicLink()) {
         fs.mkdirSync(destination, { mode: 0o700 });
         visit(source, destination, relative);
-      } else if (stat.isFile()) {
-        if (++files > MAX_SNAPSHOT_FILES || (bytes += stat.size) > MAX_SNAPSHOT_BYTES) {
-          throw new Error('Project snapshot exceeds the configured file or size limit.');
-        }
-        fs.copyFileSync(source, destination, fs.constants.COPYFILE_EXCL);
-        fs.chmodSync(destination, stat.mode & 0o111 ? 0o700 : 0o600);
+      } else if (stat.isFile() && !stat.isSymbolicLink()) {
+        copyRegularFileNoFollow(source, destination, budget);
       }
     }
   };
   visit(root, destinationRoot);
-  return { files, bytes };
+  return budget;
+}
+
+/** Dependencies are copied into the disposable snapshot; no host node_modules path is bind-mounted. */
+export function copyIsolatedDependencies(sourceRoot: string, destinationRoot: string, budget: CopyBudget): void {
+  let root: string;
+  try { root = fs.realpathSync.native(sourceRoot); }
+  catch (error: any) { if (error?.code === 'ENOENT') return; throw error; }
+  const rootStat = fs.lstatSync(sourceRoot);
+  if (!rootStat.isDirectory() || rootStat.isSymbolicLink()) throw new Error('The project dependency directory must be a regular directory.');
+  fs.mkdirSync(destinationRoot, { recursive: false, mode: 0o700 });
+  const activeDirectories = new Set<string>();
+  const visit = (sourceDir: string, destinationDir: string) => {
+    const real = fs.realpathSync.native(sourceDir);
+    if (!withinDirectory(root, real) || activeDirectories.has(real)) return;
+    const stat = fs.statSync(real);
+    if (!stat.isDirectory()) return;
+    activeDirectories.add(real);
+    fs.mkdirSync(destinationDir, { recursive: false, mode: 0o700 });
+    try {
+      for (const entry of fs.readdirSync(sourceDir, { withFileTypes: true })) {
+        const source = path.join(sourceDir, entry.name);
+        const destination = path.join(destinationDir, entry.name);
+        let resolved = source;
+        let childStat: fs.Stats;
+        try {
+          if (entry.isSymbolicLink()) {
+            resolved = fs.realpathSync.native(source);
+            if (!withinDirectory(root, resolved)) continue;
+            childStat = fs.statSync(resolved);
+          } else {
+            childStat = fs.lstatSync(source);
+            if (childStat.isSymbolicLink()) continue;
+          }
+        } catch { continue; }
+        const relativeName = entry.name;
+        if (BLOCKED_FILES.has(relativeName.toLowerCase()) || BLOCKED_SECRET_NAME.test(relativeName) || BLOCKED_KEY_EXT.test(relativeName)) continue;
+        if (childStat.isDirectory()) {
+          visit(resolved, destination);
+        } else if (childStat.isFile()) {
+          copyRegularFileNoFollow(resolved, destination, budget);
+        }
+      }
+    } finally { activeDirectories.delete(real); }
+  };
+  visit(root, destinationRoot);
 }
 
 function commandArgs(command: IsolatedCommand): string[] {
@@ -130,21 +208,17 @@ export async function runIsolatedProjectCommand(request: IsolatedExecutionReques
   const projectRoot = fs.realpathSync.native(rootGuard.absolute);
   const projectStat = fs.lstatSync(projectRoot);
   if (!projectStat.isDirectory() || projectStat.isSymbolicLink()) throw new Error('Project root must be a regular directory.');
-  const nodeModules = path.join(projectRoot, 'node_modules');
-  let nodeModulesPath: string | null = null;
-  try {
-    const stat = fs.lstatSync(nodeModules);
-    if (stat.isDirectory() && !stat.isSymbolicLink()) nodeModulesPath = nodeModules;
-  } catch (error: any) { if (error?.code !== 'ENOENT') throw error; }
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'tagai-isolated-'));
   const snapshotPath = path.join(tempRoot, 'workspace');
   const started = Date.now();
   try {
-    createIsolatedProjectSnapshot(projectRoot, snapshotPath);
+    const budget = createIsolatedProjectSnapshot(projectRoot, snapshotPath);
+    const dependencyPath = path.join(projectRoot, 'node_modules');
+    if (fs.existsSync(dependencyPath)) copyIsolatedDependencies(dependencyPath, path.join(snapshotPath, 'node_modules'), budget);
     const npmPath = process.env.TAGAI_NPM_PATH || '/usr/bin/npm';
     const prlimitPath = '/usr/bin/prlimit';
     if (!fs.existsSync(npmPath) || !fs.existsSync(prlimitPath)) throw new Error('The isolated Node/npm runtime or Linux resource-limit utility is unavailable. No host fallback was attempted.');
-    const sandboxArgs = [...buildBubblewrapArgs(snapshotPath, nodeModulesPath), '--', npmPath, ...commandArgs(request.command)];
+    const sandboxArgs = [...buildBubblewrapArgs(snapshotPath), '--', npmPath, ...commandArgs(request.command)];
     const args = ['--as=4294967296', '--nproc=64', '--fsize=268435456', '--cpu=180', '--', bwrap, ...sandboxArgs];
     const timeoutMs = Math.max(1_000, Math.min(180_000, request.timeoutMs ?? 120_000));
     try {
