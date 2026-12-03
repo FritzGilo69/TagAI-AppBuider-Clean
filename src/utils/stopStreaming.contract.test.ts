@@ -15,12 +15,13 @@ test('Stop aborts active requests but leaves streaming state owned by operation 
   assert.doesNotMatch(body, /chatAbortRef\.current\.clear\(\)/);
 });
 
-test('diagnostic child processes inherit the browser disconnect abort signal', () => {
+test('chat diagnostics never launch project-controlled processes on the host', () => {
   const routeStart = server.indexOf("app.post('/api/chat'");
   const routeEnd = server.indexOf("\n});", routeStart) + 4;
   const route = server.slice(routeStart, routeEnd);
-  const diagnosticCalls = route.match(/runDiagnosticProcess\([\s\S]*?signal: clientController\.signal[\s\S]*?\);/g) || [];
-  assert.equal(diagnosticCalls.length, 2, 'both package-script and direct-entry diagnostics use the cancellable process helper');
+  assert.match(route, /Runtime execution skipped: project code is not run on the TagAI host/);
+  assert.match(route, /inspectSourceForBlankRender/);
+  assert.doesNotMatch(route, /runDiagnosticProcess|execFile\(|spawn\(|npmCommand|diagnosticFile/);
 });
 
 test('sendMessage registers cancellation before its async workflow and routes fetches through it', () => {
