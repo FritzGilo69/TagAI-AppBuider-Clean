@@ -42,7 +42,7 @@ export function getIsolationUnavailableReason(platform = process.platform, bwrap
 export function buildBubblewrapArgs(snapshotPath: string, nodeModulesPath: string | null, nodePath = '/usr/local/bin:/usr/bin:/bin'): string[] {
   const args = [
     '--die-with-parent', '--new-session',
-    '--unshare-user', '--unshare-pid', '--unshare-net', '--unshare-ipc', '--unshare-uts',
+    '--unshare-user', '--uid', '0', '--gid', '0', '--unshare-pid', '--unshare-net', '--unshare-ipc', '--unshare-uts',
     '--cap-drop', 'ALL',
     '--ro-bind', '/usr', '/usr',
   ];
@@ -106,11 +106,13 @@ export function createIsolatedProjectSnapshot(sourceRoot: string, destinationRoo
     }
   };
   visit(root, destinationRoot);
+  // The read-only dependency mount must cover an existing empty mountpoint.
+  fs.mkdirSync(path.join(destinationRoot, 'node_modules'), { mode: 0o700 });
   return { files, bytes };
 }
 
 function commandArgs(command: IsolatedCommand): string[] {
-  if (command === 'test') return ['run', 'test', '--', '--runInBand'];
+  if (command === 'test') return ['run', 'test'];
   if (command === 'build') return ['run', 'build'];
   if (command === 'typecheck') return ['run', 'typecheck'];
   throw new Error('Unsupported isolated project command.');
