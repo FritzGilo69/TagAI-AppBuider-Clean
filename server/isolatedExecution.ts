@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { assertWriteRoot } from './paths.ts';
 
 const execFileAsync = promisify(execFile);
 const MAX_SNAPSHOT_FILES = 20_000;
@@ -104,7 +105,7 @@ export function createIsolatedProjectSnapshot(sourceRoot: string, destinationRoo
           throw new Error('Project snapshot exceeds the configured file or size limit.');
         }
         fs.copyFileSync(source, destination, fs.constants.COPYFILE_EXCL);
-        fs.chmodSync(destination, stat.mode & 0o700 ? 0o700 : 0o600);
+        fs.chmodSync(destination, stat.mode & 0o111 ? 0o700 : 0o600);
       }
     }
   };
@@ -124,7 +125,9 @@ export async function runIsolatedProjectCommand(request: IsolatedExecutionReques
   if (process.platform !== 'linux') throw new Error(getIsolationUnavailableReason(process.platform) || 'Isolation unavailable.');
   const bwrap = process.env.TAGAI_BWRAP_PATH || '/usr/bin/bwrap';
   if (!fs.existsSync(bwrap)) throw new Error(getIsolationUnavailableReason('linux', null) || 'Isolation unavailable.');
-  const projectRoot = fs.realpathSync.native(request.projectPath);
+  const rootGuard = assertWriteRoot(request.projectPath);
+  if ('status' in rootGuard) throw new Error(rootGuard.error);
+  const projectRoot = fs.realpathSync.native(rootGuard.absolute);
   const projectStat = fs.lstatSync(projectRoot);
   if (!projectStat.isDirectory() || projectStat.isSymbolicLink()) throw new Error('Project root must be a regular directory.');
   const nodeModules = path.join(projectRoot, 'node_modules');
