@@ -299,7 +299,8 @@ export const AgentPage: React.FC = () => {
       if (!finalSummary) throw new Error('The Agent reached its eight-action limit without completing the task. Changes will be rolled back.');
       setPlannerStatus(`Agent stopped after ${executedActions} tool action(s), including ${changedFiles} file write(s). No plan steps are marked complete because automated verification is disabled until an OS-level sandbox is available. Checkpoint ${checkpointId} retained.`);
       setConversation((prev) => [...prev, { id: `a-${Date.now()}`, chatId: 'agent', sender: 'assistant', text: `Agent stopped after ${executedActions} tool action(s).\n\nModel summary: ${finalSummary}\n\nNo plan steps are marked complete. Automated checks were not run; run typecheck, tests and build manually in a trusted terminal.\n\nActions performed: ${log.join('\n')}\n\nRecovery checkpoint: ${checkpointId}`, timestamp: 'Just now', modelName, provider: modelProvider }]);
-      // Do not mark every plan item complete from a model-authored summary.\n      // Automated verification is disabled until an OS-level sandbox exists.
+      // Do not mark every plan item complete from a model-authored summary.
+      // Automated verification is disabled until an OS-level sandbox exists.
     } catch (error: any) {
       const reason = error?.name === 'AbortError' ? 'Agent run was stopped.' : error?.message || 'Agent execution failed.';
       let rollbackMessage = 'No checkpoint was created; no rollback was attempted.';
