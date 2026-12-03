@@ -65,11 +65,11 @@ export function validateAgentToolInput(tool: AgentToolName, rawInput: unknown): 
     input[key] = value;
   }
   if (tool === 'read_file') {
-    if (!input.path || !/^[1-9]\\d{0,7}$/.test(input.startLine || '1') || !/^[1-9]\\d{0,3}$/.test(input.lineCount || '80')) throw new Error('read_file requires a relative path and positive integer line bounds.');
+    if (!input.path || !/^[1-9]\d{0,7}$/.test(input.startLine || '1') || !/^[1-9]\d{0,3}$/.test(input.lineCount || '80')) throw new Error('read_file requires a relative path and positive integer line bounds.');
   }
   if (tool === 'search_text' && !input.query?.trim()) throw new Error('search_text requires a non-empty query.');
   if (tool === 'write_file' && (!input.path || !Object.prototype.hasOwnProperty.call(input, 'content'))) throw new Error('write_file requires a relative path and string content.');
-  if (tool === 'rag_search' && (!input.query?.trim() || (input.topK !== undefined && (!/^\\d+$/.test(input.topK) || Number(input.topK) < 1 || Number(input.topK) > 10)))) throw new Error('rag_search requires a query and an optional topK from 1 to 10.');
+  if (tool === 'rag_search' && (!input.query?.trim() || (input.topK !== undefined && (!/^\d+$/.test(input.topK) || Number(input.topK) < 1 || Number(input.topK) > 10)))) throw new Error('rag_search requires a query and an optional topK from 1 to 10.');
   if (tool === 'read_skill' && (!input.name || !/^[a-z0-9][a-z0-9._-]{0,63}$/i.test(input.name))) throw new Error('read_skill requires a valid skill name.');
   return input;
 }
