@@ -432,7 +432,7 @@ Output MUST be ONLY a raw JSON array of objects with keys: "id" (string), "quest
                 };
               });
             }
-          } catch {}
+          } catch { /* Malformed optional question metadata falls back to contextual defaults. */ }
         }
       }
       setBuilderQuestions(questions.length > 0 ? questions : deriveContextualQuestions(trimmed));
