@@ -754,6 +754,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const projectFilesOwnerPathRef = useRef(normalizeProjectPathKey(currentProjectPath));
   const activeProjectFilesRequestRef = useRef(0);
   const activeChatIdRef = useRef(activeChatId);
+  const chatsRef = useRef(chats);
+  const chatMessagesRef = useRef(chatMessages);
+  const projectFilesByProjectRef = useRef(projectFilesByProject);
+  chatsRef.current = chats;
+  chatMessagesRef.current = chatMessages;
+  projectFilesByProjectRef.current = projectFilesByProject;
 
   const cacheProjectFiles = (projectPath: string, files: ProjectFileNode[]) => {
     const key = normalizeProjectPathKey(projectPath);
@@ -791,11 +797,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ? savedState.chatMessages as Record<string, ChatMessage[]>
         : {};
       const hasDiskState = diskChats.length > 0 || Object.values(diskMessages).some((messages) => Array.isArray(messages) && messages.length > 0);
-      const hasLocalState = chats.length > 0 || Object.values(chatMessages).some((messages) => Array.isArray(messages) && messages.length > 0);
+      const latestChats = chatsRef.current;
+      const latestChatMessages = chatMessagesRef.current;
+      const latestActiveChatId = activeChatIdRef.current;
+      const hasLocalState = latestChats.length > 0 || Object.values(latestChatMessages).some((messages) => Array.isArray(messages) && messages.length > 0);
 
       if (hasDiskState) {
         const mergedChatsById = new Map<string, ChatItem>(diskChats.map((chat) => [chat.id, chat]));
-        for (const localChat of chats) {
+        for (const localChat of latestChats) {
           const diskChat = mergedChatsById.get(localChat.id);
           if (!diskChat || Number(localChat.lastUpdated || 0) >= Number(diskChat.lastUpdated || 0)) {
             mergedChatsById.set(localChat.id, diskChat ? { ...diskChat, ...localChat } : localChat);
@@ -803,7 +812,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
 
         const mergedMessages: Record<string, ChatMessage[]> = { ...diskMessages };
-        for (const [chatId, localChatMessages] of Object.entries(chatMessages)) {
+        for (const [chatId, localChatMessages] of Object.entries(latestChatMessages)) {
           const messagesById = new Map<string, ChatMessage>();
           for (const message of Array.isArray(mergedMessages[chatId]) ? mergedMessages[chatId] : []) {
             messagesById.set(String(message.id), message);
@@ -818,8 +827,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setChats(mergedChats);
         setChatMessages(mergedMessages);
 
-        const localActiveChat = activeChatId && mergedChats.some((chat) => chat.id === activeChatId)
-          ? activeChatId
+        const localActiveChat = latestActiveChatId && mergedChats.some((chat) => chat.id === latestActiveChatId)
+          ? latestActiveChatId
           : null;
         const diskActiveChat = typeof savedState.activeChatId === 'string'
           && mergedChats.some((chat) => chat.id === savedState.activeChatId)
@@ -1533,6 +1542,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setActiveChatId(null);
     }
   };
+  const switchWorkspaceRef = useRef(switchWorkspace);
+  switchWorkspaceRef.current = switchWorkspace;
 
   const toggleSidebar = () => setSidebarCollapsed((p) => !p);
   const toggleWorkspacesGroup = () => setWorkspacesExpanded((p) => !p);
@@ -1550,7 +1561,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // look like a different existing app.
       setCurrentProjectPath(activeChat.projectPath || '');
     }
-  }, [activeChatId, activeChat?.projectPath]);
+  }, [activeChatId, activeChat?.kind, activeChat?.projectPath]);
 
   // Project files belong to the selected project, not to the single global
   // React session. Restore the cached tree immediately when switching chats
@@ -1575,7 +1586,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     projectFilesOwnerPathRef.current = targetPathKey;
 
     // Immediately display cached files if available so the tree is not blank
-    const cached = projectFilesByProject[targetPathKey];
+    const cached = projectFilesByProjectRef.current[targetPathKey];
     if (cached && cached.length > 0) {
       setProjectFiles(cached);
     } else {
@@ -3867,6 +3878,8 @@ ${error?.message || 'Unknown checkpoint error.'}`,
       finishChatOperation();
     });
   };
+  const sendMessageRef = useRef(sendMessage);
+  sendMessageRef.current = sendMessage;
 
   useEffect(() => {
     if (pendingModelPromptChatId && !chats.some((chat) => chat.id === pendingModelPromptChatId)) {
@@ -3890,7 +3903,7 @@ ${error?.message || 'Unknown checkpoint error.'}`,
       ? targetChat.primaryComponentFile.split(/[/\\]/).pop()
       : 'the primary view component';
     const timer = window.setTimeout(() => {
-      sendMessage(
+      sendMessageRef.current(
         `Implement the application from this build brief in the active project. Target component: ${targetComp}. Ensure the file exports a default React functional component ('export default function ...'), does not call ReactDOM.createRoot, does not re-import App, and builds the complete requested UI and behavior.\n\nBuild brief:\n${prompt}`,
         { autoGeneratedProjectPrompt: true },
       );
@@ -3922,10 +3935,10 @@ ${error?.message || 'Unknown checkpoint error.'}`,
         e.preventDefault();
         toggleRightPanel();
       } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
-        if (e.key === '1') { e.preventDefault(); setPage('project'); switchWorkspace('project'); }
-        else if (e.key === '2') { e.preventDefault(); setPage('chat'); switchWorkspace('chat'); }
-        else if (e.key === '3') { e.preventDefault(); setPage('image'); switchWorkspace('image'); }
-        else if (e.key === '4') { e.preventDefault(); setPage('video'); switchWorkspace('video'); }
+        if (e.key === '1') { e.preventDefault(); setPage('project'); switchWorkspaceRef.current('project'); }
+        else if (e.key === '2') { e.preventDefault(); setPage('chat'); switchWorkspaceRef.current('chat'); }
+        else if (e.key === '3') { e.preventDefault(); setPage('image'); switchWorkspaceRef.current('image'); }
+        else if (e.key === '4') { e.preventDefault(); setPage('video'); switchWorkspaceRef.current('video'); }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
