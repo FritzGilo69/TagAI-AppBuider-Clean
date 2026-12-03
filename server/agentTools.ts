@@ -4,11 +4,12 @@ import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { assertWriteRoot, hasDeniedPathParts, resolveProjectTarget } from './paths.ts';
 import { writeProjectFilesTransaction } from './projectFiles.ts';
+import { indexProjectKnowledge, searchProjectKnowledge } from './localRag.ts';
 
 const execFileAsync = promisify(execFile);
 
 export type AgentPermissionMode = 'Ask' | 'Plan' | 'Auto';
-export type AgentToolName = 'list_files' | 'read_file' | 'search_text' | 'write_file' | 'run_check' | 'git_status' | 'git_diff' | 'git_log';
+export type AgentToolName = 'list_files' | 'read_file' | 'search_text' | 'write_file' | 'run_check' | 'git_status' | 'git_diff' | 'git_log' | 'rag_index' | 'rag_search';
 export interface AgentToolRequest {
   projectPath: string;
   mode: AgentPermissionMode;
@@ -177,6 +178,9 @@ export async function executeAgentTool(request: AgentToolRequest): Promise<Recor
       };
     }
   }
+
+  if (request.tool === 'rag_index') return { tool: request.tool, ...(await indexProjectKnowledge(root)) };
+  if (request.tool === 'rag_search') return { tool: request.tool, ...(await searchProjectKnowledge(root, String(input.query || ''), { topK: Number(input.topK) || 5 })) };
 
   if (request.tool === 'run_check') {
     const check = String(input.check || '').toLowerCase();

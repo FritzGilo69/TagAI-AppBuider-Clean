@@ -215,3 +215,18 @@ npm run verify:full
 ```
 
 Or run `npm run setup:deps` from a terminal with npm available. The Windows installer accepts `-Registry <url>` (or `TAGAI_NPM_REGISTRY`) for an approved npm mirror, `-Offline` when the complete package tarballs already exist in npm's local cache, and `-CacheDirectory <path>` to use a transferable cache folder. If this build environment cannot reach npm, use a separate internet-connected Windows/Node machine: extract the source ZIP, run `npm run prepare:deps:offline-bundle` (or `pwsh -NoProfile -ExecutionPolicy Bypass -File scripts/Prepare-Offline-Dependencies.ps1`), and transfer the generated `TagAI-npm-offline-cache.zip` back with the source. Extract that cache ZIP and install with `.\scripts\Install-Dependencies.ps1 -Offline -CacheDirectory <extracted-cache-folder>`. Before exporting, the preparation script verifies every lockfile-pinned tarball byte against its SRI digest and confirms the corresponding npm `_cacache/index-v5` request-cache record is present and points to that digest; it also verifies the complete installed tree. It writes a `TAGAI-OFFLINE-CACHE.json` manifest containing the SHA-256 of the exact `package-lock.json`, then removes `node_modules` so only the cache is transferred. The offline installer checks that hash before using a tagged cache and rejects a cache built for a different project lockfile. `npm run setup:deps:offline` provides the equivalent cache-only install against the default npm cache; it will fail clearly if any tarball is missing. The installer verifies direct dependency versions and runs `npm ls --all --omit=optional` to detect missing/invalid transitive packages. If installation or verification fails, it removes partial `node_modules` so it cannot be mistaken for a usable setup. `npm run verify:deps` performs the same installed-tree checks; `npm run verify:full` then runs typecheck, lint, tests, and the production build. `npm test` also runs the dependency-bootstrap checker tests. A registry or complete local npm cache is required to obtain the locked package files. The archive deliberately does not include partial or platform-specific `node_modules`.
+
+
+## MCP and local semantic project search
+
+TagAI includes a loopback-only, authenticated MCP endpoint at `/mcp`. MCP clients
+can use read-only project inspection, Git inspection, and local semantic search
+tools. The semantic index is built with Ollama's local embedding API; install an
+embedding model such as `nomic-embed-text` in Ollama before running
+`tagai_rag_index`. Set `TAGAI_EMBED_MODEL` to select another installed embedding
+model and `TAGAI_OLLAMA_URL` only to a loopback Ollama URL. Source text is sent
+only to that local Ollama endpoint and the index is stored in the selected project's
+hidden `.tagai/rag-index.json` metadata file. Re-index after significant source
+changes. The MCP endpoint is local-only and requires the current session token in
+the `x-tagai-token` header; do not expose it to an untrusted network.
+

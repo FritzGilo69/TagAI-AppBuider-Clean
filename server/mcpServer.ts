@@ -8,6 +8,8 @@ const TOOL_DEFINITIONS = [
   { name: 'tagai_git_status', description: 'Read-only Git working-tree status for a selected project.', inputSchema: { type: 'object', properties: { projectPath: { type: 'string' } }, required: ['projectPath'], additionalProperties: false }, tool: 'git_status' },
   { name: 'tagai_git_diff', description: 'Read-only unstaged Git diff for a selected project.', inputSchema: { type: 'object', properties: { projectPath: { type: 'string' } }, required: ['projectPath'], additionalProperties: false }, tool: 'git_diff' },
   { name: 'tagai_git_log', description: 'Read-only recent Git commit history for a selected project.', inputSchema: { type: 'object', properties: { projectPath: { type: 'string' } }, required: ['projectPath'], additionalProperties: false }, tool: 'git_log' },
+  { name: 'tagai_rag_index', description: 'Build or refresh a local semantic index of eligible project source and documentation using the local Ollama embedding model.', inputSchema: { type: 'object', properties: { projectPath: { type: 'string' } }, required: ['projectPath'], additionalProperties: false }, tool: 'rag_index' },
+  { name: 'tagai_rag_search', description: 'Search the selected project semantic index using local embeddings. Index the project first.', inputSchema: { type: 'object', properties: { projectPath: { type: 'string' }, query: { type: 'string', minLength: 1, maxLength: 1000 }, topK: { type: 'integer', minimum: 1, maximum: 10 } }, required: ['projectPath', 'query'], additionalProperties: false }, tool: 'rag_search' },
 ] as const;
 
 type JsonRpcRequest = { jsonrpc?: unknown; id?: string | number | null; method?: unknown; params?: unknown };
@@ -56,7 +58,7 @@ export async function handleMcpRequest(
   }
   if (request.method === 'ping') return { status: 200, body: { jsonrpc: '2.0', id, result: {} } };
   if (request.method === 'tools/list') {
-    return { status: 200, body: { jsonrpc: '2.0', id, result: { tools: TOOL_DEFINITIONS.map(({ name, description, inputSchema }) => ({ name, description, inputSchema, annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } })) } } };
+    return { status: 200, body: { jsonrpc: '2.0', id, result: { tools: TOOL_DEFINITIONS.map(({ name, description, inputSchema }) => ({ name, description, inputSchema, annotations: { readOnlyHint: !['rag_index'].includes(item.name), destructiveHint: false, idempotentHint: true, openWorldHint: false } })) } } };
   }
   if (request.method === 'tools/call') {
     const name = String(params.name || '');

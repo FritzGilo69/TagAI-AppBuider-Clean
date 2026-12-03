@@ -24,7 +24,7 @@ test('MCP tools/list exposes only project-scoped read-only tools', async () => {
   const tools = (response.body?.result as any).tools;
   assert.deepEqual(tools.map((tool: any) => tool.name), [
     'tagai_list_files', 'tagai_read_file', 'tagai_search_text',
-    'tagai_git_status', 'tagai_git_diff', 'tagai_git_log',
+    'tagai_git_status', 'tagai_git_diff', 'tagai_git_log', 'tagai_rag_index', 'tagai_rag_search',
   ]);
   assert.ok(tools.every((tool: any) => tool.annotations.readOnlyHint === true && tool.annotations.destructiveHint === false));
   assert.equal(tools.some((tool: any) => /write|shell|exec|commit|push/i.test(tool.name)), false);

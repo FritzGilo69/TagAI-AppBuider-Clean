@@ -1,0 +1,158 @@
+import fs from 'fs';
+import path from 'path';
+import { createHash } from 'crypto';
+import { executeAgentTool } from './agentTools.ts';
+
+const INDEX_DIR = '.tagai';
+const INDEX_FILE = 'rag-index.json';
+const ALLOWED_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.md', '.json', '.css', '.html', '.py', '.yml', '.yaml', '.toml', '.txt']);
+const MAX_FILES = 100;
+const MAX_CHUNKS = 300;
+const CHUNK_CHARS = 1400;
+const CHUNK_OVERLAP = 180;
+
+type RagChunk = { path: string; text: string; embedding: number[] };
+type RagIndex = { version: 1; projectPath: string; model: string; createdAt: string; chunks: RagChunk[] };
+type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
+
+function embeddingConfig(): { baseUrl: string; model: string } {
+  const raw = process.env.TAGAI_OLLAMA_URL?.trim() || 'http://127.0.0.1:11434';
+  let url: URL;
+  try { url = new URL(raw); } catch { throw new Error('TAGAI_OLLAMA_URL must be a valid loopback Ollama URL.'); }
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (url.protocol !== 'http:' || !['127.0.0.1', 'localhost', '::1'].includes(host) || url.username || url.password || url.search || url.hash) {
+    throw new Error('Local RAG sends source text only to a loopback Ollama endpoint. Remote embedding endpoints are blocked.');
+  }
+  const model = (process.env.TAGAI_EMBED_MODEL || 'nomic-embed-text').trim();
+  if (!/^[a-zA-Z0-9._:/-]{1,120}$/.test(model)) throw new Error('TAGAI_EMBED_MODEL contains unsupported characters.');
+  return { baseUrl: url.origin, model };
+}
+
+async function embed(texts: string[], fetchImpl: FetchLike, baseUrl: string, model: string): Promise<number[][]> {
+  const response = await fetchImpl(new URL('/api/embed', baseUrl), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model, input: texts }),
+    signal: AbortSignal.timeout(45_000),
+  });
+  if (!response.ok) throw new Error(`Local embedding request failed (HTTP ${response.status}). Install the configured embedding model in Ollama.`);
+  const payload = await response.json() as { embeddings?: unknown };
+  if (!Array.isArray(payload.embeddings) || payload.embeddings.length !== texts.length) throw new Error('Ollama returned an invalid embedding batch.');
+  const vectors = payload.embeddings.map((vector: unknown) => {
+    if (!Array.isArray(vector) || vector.length < 2 || vector.length > 16384 || !vector.every((value) => typeof value === 'number' && Number.isFinite(value))) {
+      throw new Error('Ollama returned a malformed embedding vector.');
+    }
+    return vector as number[];
+  });
+  const dimensions = vectors[0]?.length;
+  if (!dimensions || vectors.some((vector) => vector.length !== dimensions)) throw new Error('Ollama returned inconsistent embedding dimensions.');
+  return vectors;
+}
+
+function safeIndexPath(root: string): string {
+  const directory = path.join(root, INDEX_DIR);
+  if (fs.existsSync(directory)) {
+    const stat = fs.lstatSync(directory);
+    if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error('The project RAG metadata directory is not a safe regular directory.');
+  } else {
+    fs.mkdirSync(directory, { recursive: false });
+  }
+  const file = path.join(directory, INDEX_FILE);
+  if (fs.existsSync(file) && (!fs.lstatSync(file).isFile() || fs.lstatSync(file).isSymbolicLink())) {
+    throw new Error('The project RAG index is not a safe regular file.');
+  }
+  return file;
+}
+
+function splitChunks(source: string): string[] {
+  const normalized = source.replace(/\r\n/g, '\n').trim();
+  const chunks: string[] = [];
+  let offset = 0;
+  while (offset < normalized.length && chunks.length < MAX_CHUNKS) {
+    const end = Math.min(normalized.length, offset + CHUNK_CHARS);
+    const text = normalized.slice(offset, end).trim();
+    if (text) chunks.push(text);
+    if (end >= normalized.length) break;
+    offset = Math.max(offset + 1, end - CHUNK_OVERLAP);
+  }
+  return chunks;
+}
+
+function cosineSimilarity(a: number[], b: number[]): number {
+  if (a.length !== b.length) return 0;
+  let dot = 0, normA = 0, normB = 0;
+  for (let i = 0; i < a.length; i += 1) {
+    dot += a[i] * b[i]; normA += a[i] * a[i]; normB += b[i] * b[i];
+  }
+  return normA && normB ? dot / (Math.sqrt(normA) * Math.sqrt(normB)) : 0;
+}
+
+export async function indexProjectKnowledge(
+  projectPath: string,
+  options: { fetchImpl?: FetchLike } = {},
+): Promise<Record<string, unknown>> {
+  const fetchImpl = options.fetchImpl || fetch;
+  const config = embeddingConfig();
+  const inventory = await executeAgentTool({ projectPath, mode: 'Auto', tool: 'list_files' });
+  const files = (inventory.files as string[]).filter((file) => ALLOWED_EXTENSIONS.has(path.extname(file).toLowerCase())).slice(0, MAX_FILES);
+  const chunks: Array<{ path: string; text: string }> = [];
+  for (const file of files) {
+    let startLine = 1;
+    let pages = 0;
+    while (startLine && pages < 10 && chunks.length < MAX_CHUNKS) {
+      const result = await executeAgentTool({ projectPath, mode: 'Auto', tool: 'read_file', input: { path: file, startLine, lineCount: 120 } });
+      const text = String(result.content || '');
+      for (const part of splitChunks(text)) {
+        if (chunks.length >= MAX_CHUNKS) break;
+        chunks.push({ path: file, text: part });
+      }
+      const next = result.nextStartLine;
+      startLine = typeof next === 'number' ? next : 0;
+      pages += 1;
+    }
+  }
+  if (!chunks.length) throw new Error('No eligible project source or documentation files were found to index.');
+  const vectors: number[][] = [];
+  for (let offset = 0; offset < chunks.length; offset += 12) {
+    vectors.push(...await embed(chunks.slice(offset, offset + 12).map((chunk) => chunk.text), fetchImpl, config.baseUrl, config.model));
+  }
+  const root = path.resolve(projectPath);
+  const index: RagIndex = {
+    version: 1,
+    projectPath: root,
+    model: config.model,
+    createdAt: new Date().toISOString(),
+    chunks: chunks.map((chunk, i) => ({ ...chunk, embedding: vectors[i] })),
+  };
+  const file = safeIndexPath(root);
+  const temp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(temp, JSON.stringify(index), { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+  try { fs.renameSync(temp, file); } catch (error) { try { fs.unlinkSync(temp); } catch {} throw error; }
+  return { success: true, indexedFiles: new Set(chunks.map((chunk) => chunk.path)).size, indexedChunks: chunks.length, model: config.model, createdAt: index.createdAt, storage: path.relative(root, file).split(path.sep).join('/') };
+}
+
+export async function searchProjectKnowledge(
+  projectPath: string,
+  query: string,
+  options: { topK?: number; fetchImpl?: FetchLike } = {},
+): Promise<Record<string, unknown>> {
+  const cleanQuery = query.trim();
+  if (!cleanQuery || cleanQuery.length > 1000) throw new Error('RAG search query must contain 1–1000 characters.');
+  const root = path.resolve(projectPath);
+  const file = safeIndexPath(root);
+  if (!fs.existsSync(file)) throw new Error('This project has no local knowledge index yet. Run tagai_rag_index first.');
+  const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as RagIndex;
+  if (parsed.version !== 1 || parsed.projectPath !== root || !Array.isArray(parsed.chunks) || parsed.chunks.length > MAX_CHUNKS) {
+    throw new Error('The local RAG index is invalid or belongs to a different project.');
+  }
+  const config = embeddingConfig();
+  if (parsed.model !== config.model) throw new Error(`The index uses ${parsed.model}; current embedding model is ${config.model}. Re-index this project.`);
+  const [queryVector] = await embed([cleanQuery], options.fetchImpl || fetch, config.baseUrl, config.model);
+  const topK = Math.max(1, Math.min(10, Math.trunc(options.topK || 5)));
+  const results = parsed.chunks
+    .map((chunk) => ({ path: chunk.path, text: chunk.text, score: cosineSimilarity(queryVector, chunk.embedding) }))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, topK)
+    .map((item) => ({ ...item, text: item.text.slice(0, 1200) }));
+  return { success: true, query: cleanQuery, model: config.model, results };
+}
