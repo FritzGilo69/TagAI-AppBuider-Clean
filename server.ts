@@ -355,7 +355,9 @@ function upsertOllamaCloudKey(keyValue: string, name?: string): StoredOllamaClou
   store.keys.push(entry);
   // First key added becomes active automatically.
   if (!store.activeId) store.activeId = entry.id;
-  syncOllamaCloudEnvKey(entry.key);
+  // Adding a secondary key must not silently change the selected credential.
+  const activeKey = store.keys.find((candidate) => candidate.id === store.activeId)?.key ?? null;
+  syncOllamaCloudEnvKey(activeKey);
   saveOllamaCloudKeyStore();
   return entry;
 }

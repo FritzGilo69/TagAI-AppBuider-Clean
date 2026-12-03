@@ -97,6 +97,14 @@ test('preview static-file route resolves the final file through the project guar
   assert.match(previewRoute, /resolveProjectTarget\(projectPath, path\.join\(requestedFile, 'index\.html'\)/);
 });
 
+test('adding a secondary Ollama Cloud key preserves the selected active credential', () => {
+  const upsert = sliceBetween(serverSource, 'function upsertOllamaCloudKey', 'function clientOllamaCloudKey');
+  assert.match(upsert, /if \(!store\.activeId\) store\.activeId = entry\.id/);
+  assert.match(upsert, /const activeKey = store\.keys\.find\(\(candidate\) => candidate\.id === store\.activeId\)\?\.key \?\? null/);
+  assert.match(upsert, /syncOllamaCloudEnvKey\(activeKey\)/);
+  assert.doesNotMatch(upsert, /syncOllamaCloudEnvKey\(entry\.key\)/);
+});
+
 test('Ollama preflight uses shared memory estimation and does not invent a layer count', () => {
   const router = sliceBetween(serverSource, '// Use the same estimator as the hardware UI.', '// num_gpu semantics:');
   assert.match(router, /getOllamaModelDetails\(candidateModel, effectiveEndpoint\)/);
