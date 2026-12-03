@@ -118,6 +118,11 @@ const ImportedAppPreview: React.FC<{
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const autoLaunchAttempted = useRef(false);
+  const launchPreviewRef = useRef<((confirmed?: boolean) => Promise<void>) | null>(null);
+  const previewErrorRef = useRef(previewError);
+  const sessionRef = useRef(session);
+  previewErrorRef.current = previewError;
+  sessionRef.current = session;
   const previewRetryCount = useRef(0);
   const terminalEndRef = useRef<HTMLDivElement>(null);
 
@@ -270,7 +275,7 @@ const ImportedAppPreview: React.FC<{
     if (!runtimeLabel || session?.url || autoLaunchAttempted.current) return;
     if (/static web|node web|source preview|web application|tagai/i.test(runtimeLabel) || isWebProject) {
       autoLaunchAttempted.current = true;
-      launchPreview();
+      void launchPreviewRef.current?.();
     }
   }, [runtimeLabel, session?.url, projectPath, isWebProject]);
 
@@ -284,8 +289,8 @@ const ImportedAppPreview: React.FC<{
       setActiveTab('preview');
     }
     // If preview session was not active or had errored, launch preview
-    if (!session?.url || previewError) {
-      void launchPreview(true);
+    if (!sessionRef.current?.url || previewErrorRef.current) {
+      void launchPreviewRef.current?.(true);
     }
   }, [version, projectFiles.length, isWebProject]);
 
@@ -380,6 +385,10 @@ const ImportedAppPreview: React.FC<{
       setLaunching(false);
     }
   };
+
+  // Keep preview effects on the latest callback without making hot-reload effects
+  // re-run whenever this async handler's identity changes.
+  launchPreviewRef.current = launchPreview;
 
   const stopPreview = async () => {
     if (session?.sessionId) {
