@@ -6454,6 +6454,14 @@ app.post('/api/fs/preview/start', async (req: Request, res: Response) => {
         return res.status(502).json({ ok: false, message: error?.message || 'The local project source could not be mounted into the preview runtime.', logs });
       }
     }
+    // Never run a project's own npm script in the TagAI host process.
+    // Generated projects use the bundled, config-free Vite staging path above.
+    return res.status(501).json({
+      ok: false,
+      code: 'ISOLATED_RUNTIME_UNAVAILABLE',
+      runtime,
+      message: 'This project requires its own runtime or dependencies. Direct host execution is disabled until an OS-isolated preview runner is available.',
+    });
     const npmCommand = process.platform === 'win32' ? 'npm.cmd' : 'npm';
     let child: ReturnType<typeof spawn>;
     try {
@@ -6479,6 +6487,12 @@ app.post('/api/fs/preview/start', async (req: Request, res: Response) => {
   }
 
   if (runtime.kind === 'electron') {
+    return res.status(501).json({
+      ok: false,
+      code: 'ISOLATED_RUNTIME_UNAVAILABLE',
+      runtime,
+      message: 'Electron projects cannot be launched on the TagAI host. OS-isolated desktop execution is not available yet.',
+    });
     // Guard: Electron requires node_modules. If absent, give a clear error
     // instead of spawning a process that fails silently.
     if (!fs.existsSync(path.join(projectPath, 'node_modules'))) {
@@ -6505,6 +6519,15 @@ app.post('/api/fs/preview/start', async (req: Request, res: Response) => {
     return res.json({ ok: true, sessionId, mode: 'desktop', runtime, message: `Launched ${runtime.label} in its native desktop window.` });
   }
 
+  // All remaining project-controlled runtimes (Python, .NET, Java, Go, Rust,
+  // batch files and native executables) require OS isolation. Confirmation is
+  // not a security boundary, so do not launch them in the TagAI host process.
+  return res.status(501).json({
+    ok: false,
+    code: 'ISOLATED_RUNTIME_UNAVAILABLE',
+    runtime,
+    message: 'This project runtime is not launched because OS-isolated execution is not available yet.',
+  });
   // Native executables are never auto-launched from a user path: a bare .exe is
   // the highest-risk preview mode and requires an explicit future opt-in.
   const executable: string | undefined = undefined;

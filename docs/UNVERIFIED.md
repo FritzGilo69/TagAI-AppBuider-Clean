@@ -20,4 +20,5 @@ Per Stage 1 rules, any API limits, exact provider rate bounds, or unverified env
 - Symlink traversal outside an opened project is rejected by the write-root guard.
 
 - Agent automated checks (`run_check`) are intentionally disabled: invoking project test files, build tools, or configuration without an OS-level sandbox can execute project-controlled code with TagAI's privileges. Manual verification in a trusted terminal is required until an isolated runner is implemented and tested.
-- Chat-requested diagnostics no longer launch project scripts or entry points on the TagAI host; they report that runtime execution was skipped and retain static source inspection. The preview launcher still has separate project-runtime launch paths and is not an OS sandbox.
+- Chat-requested diagnostics no longer launch project scripts or entry points on the TagAI host; they report that runtime execution was skipped and retain static source inspection.
+- Preview is fail-closed for projects requiring their own npm scripts, Electron, Python, .NET, Java, Go, Rust, batch files, or native executables. These modes return `ISOLATED_RUNTIME_UNAVAILABLE` instead of launching on the TagAI host. Static previews and the bundled config-free Vite path for generated web projects remain available; neither is an OS sandbox.
