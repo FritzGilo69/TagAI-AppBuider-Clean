@@ -1,6 +1,5 @@
 import fs from 'fs';
 import path from 'path';
-import { createHash } from 'crypto';
 import { executeAgentTool } from './agentTools.ts';
 
 const INDEX_DIR = '.tagai';
@@ -96,19 +95,28 @@ export async function indexProjectKnowledge(
   const inventory = await executeAgentTool({ projectPath, mode: 'Auto', tool: 'list_files' });
   const files = (inventory.files as string[]).filter((file) => ALLOWED_EXTENSIONS.has(path.extname(file).toLowerCase())).slice(0, MAX_FILES);
   const chunks: Array<{ path: string; text: string }> = [];
+  let skippedFiles = 0;
   for (const file of files) {
+    const fileChunkStart = chunks.length;
     let startLine = 1;
     let pages = 0;
-    while (startLine && pages < 10 && chunks.length < MAX_CHUNKS) {
-      const result = await executeAgentTool({ projectPath, mode: 'Auto', tool: 'read_file', input: { path: file, startLine, lineCount: 120 } });
-      const text = String(result.content || '');
-      for (const part of splitChunks(text)) {
-        if (chunks.length >= MAX_CHUNKS) break;
-        chunks.push({ path: file, text: part });
+    try {
+      while (startLine && pages < 10 && chunks.length < MAX_CHUNKS) {
+        const result = await executeAgentTool({ projectPath, mode: 'Auto', tool: 'read_file', input: { path: file, startLine, lineCount: 120 } });
+        const text = String(result.content || '');
+        for (const part of splitChunks(text)) {
+          if (chunks.length >= MAX_CHUNKS) break;
+          chunks.push({ path: file, text: part });
+        }
+        const next = result.nextStartLine;
+        startLine = typeof next === 'number' ? next : 0;
+        pages += 1;
       }
-      const next = result.nextStartLine;
-      startLine = typeof next === 'number' ? next : 0;
-      pages += 1;
+    } catch {
+      // Skip oversized, unreadable, or otherwise unsupported files without
+      // discarding the useful project content already collected.
+      chunks.splice(fileChunkStart);
+      skippedFiles += 1;
     }
   }
   if (!chunks.length) throw new Error('No eligible project source or documentation files were found to index.');
@@ -128,7 +136,7 @@ export async function indexProjectKnowledge(
   const temp = `${file}.${process.pid}.tmp`;
   fs.writeFileSync(temp, JSON.stringify(index), { encoding: 'utf8', mode: 0o600, flag: 'wx' });
   try { fs.renameSync(temp, file); } catch (error) { try { fs.unlinkSync(temp); } catch {} throw error; }
-  return { success: true, indexedFiles: new Set(chunks.map((chunk) => chunk.path)).size, indexedChunks: chunks.length, model: config.model, createdAt: index.createdAt, storage: path.relative(root, file).split(path.sep).join('/') };
+  return { success: true, indexedFiles: new Set(chunks.map((chunk) => chunk.path)).size, indexedChunks: chunks.length, skippedFiles, model: config.model, createdAt: index.createdAt, storage: path.relative(root, file).split(path.sep).join('/') };
 }
 
 export async function searchProjectKnowledge(

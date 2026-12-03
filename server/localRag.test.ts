@@ -82,3 +82,21 @@ test('local RAG refuses symlinked metadata directories', async () => {
     fs.rmSync(outside, { recursive: true, force: true });
   }
 });
+
+
+test('local RAG skips oversized files and indexes the remaining readable project files', async () => {
+  const root = project();
+  const previousModel = process.env.TAGAI_EMBED_MODEL;
+  try {
+    process.env.TAGAI_EMBED_MODEL = 'test-embed';
+    fs.writeFileSync(path.join(root, 'huge.ts'), 'x'.repeat(300 * 1024));
+    const result = await indexProjectKnowledge(root, { fetchImpl: mockFetch });
+    assert.equal(result.indexedFiles, 1);
+    assert.equal(result.skippedFiles, 1);
+    const index = JSON.parse(fs.readFileSync(path.join(root, '.tagai', 'rag-index.json'), 'utf8'));
+    assert.ok(index.chunks.every((chunk: any) => chunk.path === 'README.md'));
+  } finally {
+    if (previousModel === undefined) delete process.env.TAGAI_EMBED_MODEL; else process.env.TAGAI_EMBED_MODEL = previousModel;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
