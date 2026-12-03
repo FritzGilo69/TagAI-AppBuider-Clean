@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { buildWindowsSandboxConfig, getWindowsSandboxUnavailableReason, validateWindowsHostFolder } from './windowsSandboxConfig.ts';
+
+test('Windows Sandbox config disables host integration channels and enables Protected Client', () => {
+  const config = buildWindowsSandboxConfig({
+    workspaceSnapshot: 'C:\\TagAI\\snapshots\\workspace',
+    dependencySnapshot: 'D:\\TagAI\\snapshots\\dependencies',
+    runtimeSnapshot: 'D:\\TagAI\\snapshots\\runtime',
+    runnerSnapshot: 'D:\\TagAI\\snapshots\\runner',
+  });
+  for (const setting of [
+    '<Networking>Disable</Networking>',
+    '<ClipboardRedirection>Disable</ClipboardRedirection>',
+    '<PrinterRedirection>Disable</PrinterRedirection>',
+    '<AudioInput>Disable</AudioInput>',
+    '<VideoInput>Disable</VideoInput>',
+    '<VGpu>Disable</VGpu>',
+    '<ProtectedClient>Enable</ProtectedClient>',
+    '<MemoryInMB>4096</MemoryInMB>',
+  ]) assert.ok(config.includes(setting), setting);
+  assert.match(config, /<HostFolder>C:\\TagAI\\snapshots\\workspace<\/HostFolder>[\s\S]*?<ReadOnly>false<\/ReadOnly>/);
+  assert.equal((config.match(/<ReadOnly>true<\/ReadOnly>/g) || []).length, 3);
+});
+
+test('Windows Sandbox config escapes XML metacharacters in host paths', () => {
+  const config = buildWindowsSandboxConfig({ workspaceSnapshot: 'C:\\TagAI\\snapshots\\work&safe' });
+  assert.ok(config.includes('work&amp;safe'));
+  assert.ok(!config.includes('work&safe'));
+});
+
+test('Windows Sandbox host paths reject traversal, relative, UNC and device paths', () => {
+  for (const invalid of ['relative\\workspace', 'C:\\safe\\..\\secret', '\\\\server\\share', '\\\\?\\C:\\secret', 'C:\\bad<name']) {
+    assert.throws(() => validateWindowsHostFolder(invalid));
+  }
+  assert.equal(validateWindowsHostFolder('C:\\TagAI\\snapshot\\'), 'C:\\TagAI\\snapshot');
+});
+
+test('Windows Sandbox memory is bounded and validated', () => {
+  assert.throws(() => buildWindowsSandboxConfig({ workspaceSnapshot: 'C:\\snapshot', memoryInMB: 1024 }));
+  assert.throws(() => buildWindowsSandboxConfig({ workspaceSnapshot: 'C:\\snapshot', memoryInMB: 16385 }));
+  assert.throws(() => buildWindowsSandboxConfig({ workspaceSnapshot: 'C:\\snapshot', memoryInMB: 4096.5 }));
+});
+
+test('Windows Sandbox execution remains explicitly unavailable until a runtime supervisor exists', () => {
+  assert.match(getWindowsSandboxUnavailableReason('win32') || '', /not implemented/i);
+  assert.match(getWindowsSandboxUnavailableReason('linux') || '', /No host execution fallback/);
+});
