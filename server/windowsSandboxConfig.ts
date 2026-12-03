@@ -40,6 +40,22 @@ export function validateWindowsHostFolder(input: string): string {
   return /^[A-Za-z]:$/.test(normalized) ? `${normalized}\\` : normalized;
 }
 
+function normalizeHostMappingPath(path: string): string {
+  // Strip trailing separators without altering the drive-root separator.
+  let normalized = path.toLowerCase();
+  while (normalized.length > 3 && normalized.endsWith('\\')) {
+    normalized = normalized.slice(0, -1);
+  }
+  return normalized;
+}
+
+function hostPathsOverlap(left: string, right: string): boolean {
+  const a = normalizeHostMappingPath(left);
+  const b = normalizeHostMappingPath(right);
+  // The separator boundary avoids treating C:\\cache-old as a child of C:\\cache.
+  return a === b || a.startsWith(`${b}\\`) || b.startsWith(`${a}\\`);
+}
+
 export function buildWindowsSandboxConfig(options: WindowsSandboxConfigOptions): string {
   const memory = options.memoryInMB ?? 4096;
   if (!Number.isInteger(memory) || memory < 2048 || memory > 16384) {
@@ -54,12 +70,9 @@ export function buildWindowsSandboxConfig(options: WindowsSandboxConfigOptions):
 
   // A writable parent mapping would silently make any nested read-only mapping
   // writable too. Reject all overlapping host mappings, case-insensitively.
-  const normalizedHosts = folders.map((folder) => folder.hostFolder.replace(/\\\\+$/, '').toLowerCase());
-  for (let left = 0; left < normalizedHosts.length; left += 1) {
-    for (let right = left + 1; right < normalizedHosts.length; right += 1) {
-      const a = normalizedHosts[left];
-      const b = normalizedHosts[right];
-      if (a === b || a.startsWith(`${b}\\\\`) || b.startsWith(`${a}\\\\`)) {
+  for (let left = 0; left < folders.length; left += 1) {
+    for (let right = left + 1; right < folders.length; right += 1) {
+      if (hostPathsOverlap(folders[left].hostFolder, folders[right].hostFolder)) {
         throw new Error('Windows Sandbox host folder mappings must not overlap.');
       }
     }
