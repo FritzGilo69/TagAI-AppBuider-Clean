@@ -6462,115 +6462,16 @@ app.post('/api/fs/preview/start', async (req: Request, res: Response) => {
       runtime,
       message: 'This project requires its own runtime or dependencies. Direct host execution is disabled until an OS-isolated preview runner is available.',
     });
-    const npmCommand = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-    let child: ReturnType<typeof spawn>;
-    try {
-      child = safeSpawn(npmCommand, ['run', webScript, '--', '--host', '127.0.0.1', '--port', String(port)], {
-        cwd: projectPath,
-        windowsHide: true,
-        stdio: ['ignore', 'pipe', 'pipe'],
-      });
-    } catch (spawnError: any) {
-      console.error('[server] Failed to spawn preview process:', spawnError?.message);
-      return res.status(502).json({ ok: false, message: `Failed to start preview: ${spawnError?.message || 'spawn failed'}` });
-    }
-    const sessionId = `preview-${Date.now()}`;
-    const session: PreviewSession = { id: sessionId, projectPath, mode: 'web', port, child, startedAt: new Date().toISOString(), active: true, logs: [] };
-    previewSessions.set(sessionId, session);
-    attachPreviewChild(session, child, `${npmCommand} run ${webScript} -- --host 127.0.0.1 --port ${port}`);
-    const ready = await waitForPreviewPort(port);
-    if (!ready) {
-      disposePreviewSession(session);
-      return res.status(502).json({ ok: false, sessionId, logs: session.logs, message: `The ${webScript} command did not open a local web port. Check the Terminal tab for the process error.` });
-    }
-    return res.json({ ok: true, sessionId, mode: 'web', runtime, port, url: `http://127.0.0.1:${port}`, message: `Started npm ${webScript} preview.` });
   }
 
-  if (runtime.kind === 'electron') {
-    return res.status(501).json({
-      ok: false,
-      code: 'ISOLATED_RUNTIME_UNAVAILABLE',
-      runtime,
-      message: 'Electron projects cannot be launched on the TagAI host. OS-isolated desktop execution is not available yet.',
-    });
-    // Guard: Electron requires node_modules. If absent, give a clear error
-    // instead of spawning a process that fails silently.
-    if (!fs.existsSync(path.join(projectPath, 'node_modules'))) {
-      return res.status(502).json({
-        ok: false,
-        message: `This Electron project (${path.basename(projectPath)}) has no node_modules folder. ` +
-          `Open a terminal in the project folder and run "npm install" first, then try the preview again.`,
-      });
-    }
-    const npmCommand = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-    let child: ReturnType<typeof spawn>;
-    try {
-      child = runtime.script
-        ? safeSpawn(npmCommand, ['run', runtime.script], { cwd: projectPath, windowsHide: true, detached: false, stdio: ['ignore', 'pipe', 'pipe'] })
-        : safeSpawn(npmCommand, ['exec', '--', 'electron', '.'], { cwd: projectPath, windowsHide: true, detached: false, stdio: ['ignore', 'pipe', 'pipe'] });
-    } catch (spawnError: any) {
-      console.error('[server] Failed to spawn electron process:', spawnError?.message);
-      return res.status(502).json({ ok: false, message: `Failed to launch Electron: ${spawnError?.message || 'spawn failed'}` });
-    }
-    const sessionId = `preview-${Date.now()}`;
-    const session: PreviewSession = { id: sessionId, projectPath, mode: 'desktop', child, startedAt: new Date().toISOString(), active: true, logs: [] };
-    previewSessions.set(sessionId, session);
-    attachPreviewChild(session, child, runtime.script ? `${npmCommand} run ${runtime.script}` : `${npmCommand} exec -- electron .`);
-    return res.json({ ok: true, sessionId, mode: 'desktop', runtime, message: `Launched ${runtime.label} in its native desktop window.` });
-  }
-
-  // All remaining project-controlled runtimes (Python, .NET, Java, Go, Rust,
-  // batch files and native executables) require OS isolation. Confirmation is
-  // not a security boundary, so do not launch them in the TagAI host process.
+  // Electron, Python, .NET, Java, Go, Rust, batch files and native
+  // executables require OS isolation. Confirmation alone is not a boundary.
   return res.status(501).json({
     ok: false,
     code: 'ISOLATED_RUNTIME_UNAVAILABLE',
     runtime,
     message: 'This project runtime is not launched because OS-isolated execution is not available yet.',
   });
-  // Native executables are never auto-launched from a user path: a bare .exe is
-  // the highest-risk preview mode and requires an explicit future opt-in.
-  const executable: string | undefined = undefined;
-  const batchEntry = ['run_app.bat', 'start.bat', 'run.bat', 'launch.bat'].find((name) => fs.existsSync(path.join(projectPath, name)));
-  const pythonEntry = runtime.kind === 'python-desktop' || runtime.kind === 'python-web'
-    ? runtime.entryPoint
-    : findPythonEntry(projectPath);
-  if (executable || batchEntry || pythonEntry || ['dotnet-web', 'dotnet-desktop', 'java', 'go', 'rust'].includes(runtime.kind)) {
-    let child: ReturnType<typeof spawn>;
-    try {
-      if (executable) {
-        child = safeSpawn(path.join(projectPath, executable), [], { cwd: projectPath, windowsHide: true, detached: false, stdio: ['ignore', 'pipe', 'pipe'] });
-      } else if (batchEntry) {
-        child = safeSpawn(process.platform === 'win32' ? 'cmd.exe' : 'sh', process.platform === 'win32'
-          ? ['/d', '/s', '/c', `call "${path.join(projectPath, batchEntry)}"`]
-          : [path.join(projectPath, batchEntry)], { cwd: projectPath, windowsHide: true, detached: false, stdio: ['ignore', 'pipe', 'pipe'] });
-      } else {
-        const pythonCommand = resolveProjectPythonExecutable(projectPath);
-        if (pythonEntry) {
-          child = safeSpawn(pythonCommand, [path.join(projectPath, pythonEntry)], { cwd: projectPath, windowsHide: true, detached: false, stdio: ['ignore', 'pipe', 'pipe'] });
-        } else if (runtime.kind === 'dotnet-web' || runtime.kind === 'dotnet-desktop') {
-          child = safeSpawn('dotnet', ['run', '--project', path.join(projectPath, runtime.entryPoint || '')], { cwd: projectPath, windowsHide: true, detached: false, stdio: ['ignore', 'pipe', 'pipe'] });
-        } else if (runtime.kind === 'java') {
-          const command = fs.existsSync(path.join(projectPath, 'pom.xml')) ? 'mvn.cmd' : (process.platform === 'win32' ? 'gradlew.bat' : './gradlew');
-          child = safeSpawn(command, [fs.existsSync(path.join(projectPath, 'pom.xml')) ? 'spring-boot:run' : 'bootRun'], { cwd: projectPath, windowsHide: true, detached: false, stdio: ['ignore', 'pipe', 'pipe'] });
-        } else if (runtime.kind === 'go') {
-          child = safeSpawn('go', ['run', '.'], { cwd: projectPath, windowsHide: true, detached: false, stdio: ['ignore', 'pipe', 'pipe'] });
-        } else {
-          child = safeSpawn(process.platform === 'win32' ? 'cargo.exe' : 'cargo', ['run'], { cwd: projectPath, windowsHide: true, detached: false, stdio: ['ignore', 'pipe', 'pipe'] });
-        }
-      }
-    } catch (launchErr: any) {
-      console.error('[server] Failed to spawn desktop process:', launchErr?.message);
-      return res.status(502).json({ ok: false, message: `Failed to launch ${runtime.label}: ${launchErr?.message || 'process launch error'}` });
-    }
-    const sessionId = `preview-${Date.now()}`;
-    const session: PreviewSession = { id: sessionId, projectPath, mode: 'desktop', child, startedAt: new Date().toISOString(), active: true, logs: [] };
-    previewSessions.set(sessionId, session);
-    attachPreviewChild(session, child, runtime.entryPoint || executable || batchEntry || pythonEntry || runtime.label);
-    return res.json({ ok: true, sessionId, mode: 'desktop', runtime, message: `Launched ${runtime.label} from ${runtime.entryPoint || executable || batchEntry || pythonEntry} in its native desktop process.` });
-  }
-
-  return res.json({ ok: true, mode: 'source', runtime, message: runtime.details });
   } catch (previewErr: any) {
     console.error('[server] /api/fs/preview/start uncaught error:', previewErr);
     return res.status(500).json({ ok: false, message: previewErr?.message || 'Unexpected error starting preview.' });

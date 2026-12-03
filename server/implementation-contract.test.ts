@@ -263,18 +263,16 @@ test('chat diagnostics never execute project-controlled scripts on the TagAI hos
 
 test('preview refuses direct host execution for projects requiring their own npm scripts', () => {
   const previewRoute = sliceBetween(serverSource, "app.post('/api/fs/preview/start'", "app.post('/api/fs/preview/stop'");
-  const nodeRuntime = sliceBetween(previewRoute, "if (runtime.kind === 'node-web' && runtime.script)", "if (runtime.kind === 'electron')");
+  const nodeRuntime = sliceBetween(previewRoute, "if (runtime.kind === 'node-web' && runtime.script)", "// Electron, Python, .NET");
   assert.match(nodeRuntime, /code: 'ISOLATED_RUNTIME_UNAVAILABLE'/);
   assert.match(nodeRuntime, /Direct host execution is disabled/);
-  assert.ok(nodeRuntime.indexOf("return res.status(501)") < nodeRuntime.indexOf("safeSpawn(npmCommand"), 'the fail-closed response must precede the host spawn');
+  assert.doesNotMatch(nodeRuntime, /safeSpawn\(|execFile\(|spawn\(/);
 });
 
 test('preview refuses Electron and other native runtimes without OS isolation', () => {
   const previewRoute = sliceBetween(serverSource, "app.post('/api/fs/preview/start'", "app.post('/api/fs/preview/stop'");
-  const electronRuntime = sliceBetween(previewRoute, "if (runtime.kind === 'electron')", "// All remaining project-controlled runtimes");
-  assert.match(electronRuntime, /return res.status\(501\)/);
-  assert.match(electronRuntime, /ISOLATED_RUNTIME_UNAVAILABLE/);
-  const nativeRuntime = sliceBetween(previewRoute, "// All remaining project-controlled runtimes", "app.post('/api/fs/preview/stop'");
-  assert.match(nativeRuntime, /return res.status\(501\)/);
-  assert.match(nativeRuntime, /OS-isolated execution is not available yet/);
+  const nativeRuntime = sliceBetween(previewRoute, "// Electron, Python, .NET", "  } catch (previewErr: any)");
+  assert.match(nativeRuntime, /return res\.status\(501\)/);
+  assert.match(nativeRuntime, /ISOLATED_RUNTIME_UNAVAILABLE/);
+  assert.doesNotMatch(nativeRuntime, /safeSpawn\(|execFile\(|spawn\(/);
 });
