@@ -76,7 +76,7 @@ function isExcluded(relativePath: string, name: string, isDirectory: boolean): b
   const parts = normalized.split('/');
   if (parts.some((part) => BLOCKED_DIRS.has(part.toLowerCase()))) return true;
   if (BLOCKED_FILES.has(name.toLowerCase())) return true;
-  if (/(^|\\/)\\.env(?:\\..*)?$/.test(normalized) && name !== '.env.example') return true;
+  if (/(^|\/)\.env(?:\..*)?$/.test(normalized) && name !== '.env.example') return true;
   if (BLOCKED_SECRET_NAME.test(name) || BLOCKED_KEY_EXT.test(name)) return true;
   if (isDirectory && name.toLowerCase() === 'node_modules') return true;
   return false;
