@@ -148,3 +148,31 @@ test('dependency snapshot rejects a symlinked node_modules root', (t) => {
     assert.equal(fs.existsSync(target), false);
   } finally { fs.rmSync(parent, { recursive: true, force: true }); }
 });
+
+test('snapshot rejects a file modified while its contents are being copied', () => {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'tagai-snapshot-mutation-test-'));
+  const source = path.join(parent, 'source');
+  const target = path.join(parent, 'snapshot');
+  fs.mkdirSync(source);
+  fs.writeFileSync(path.join(source, 'changing.txt'), 'stable-content');
+  const originalFstat = fs.fstatSync;
+  let fileStatCalls = 0;
+  try {
+    (fs as any).fstatSync = (...args: Parameters<typeof fs.fstatSync>) => {
+      const stat = originalFstat(...args);
+      if (!stat.isFile()) return stat;
+      fileStatCalls += 1;
+      // On Linux the caller checks the device before copyOpenedRegularFile;
+      // on other platforms the first file stat is the pre-copy snapshot.
+      const finalCall = process.platform === 'linux' ? 3 : 2;
+      if (fileStatCalls === finalCall) {
+        return Object.assign(Object.create(Object.getPrototypeOf(stat)), stat, { ctimeMs: stat.ctimeMs + 1 });
+      }
+      return stat;
+    };
+    assert.throws(() => createIsolatedProjectSnapshot(source, target), /file changed while its isolated snapshot was being copied/);
+  } finally {
+    (fs as any).fstatSync = originalFstat;
+    fs.rmSync(parent, { recursive: true, force: true });
+  }
+});

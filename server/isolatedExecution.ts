@@ -110,6 +110,11 @@ function copyOpenedRegularFile(input: number, destination: string, budget: CopyB
       while (written < count) written += fs.writeSync(output, buffer, written, count - written);
       position += count;
     }
+    const finalStat = fs.fstatSync(input);
+    if (finalStat.size !== stat.size || finalStat.mtimeMs !== stat.mtimeMs ||
+        finalStat.ctimeMs !== stat.ctimeMs || finalStat.ino !== stat.ino || finalStat.dev !== stat.dev) {
+      throw new Error('A project file changed while its isolated snapshot was being copied.');
+    }
     fs.fchmodSync(output, stat.mode & 0o111 ? 0o700 : 0o600);
   } finally { if (output !== undefined) fs.closeSync(output); }
 }
