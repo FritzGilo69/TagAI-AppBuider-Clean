@@ -85,7 +85,7 @@ function collectEligibleFiles(root: string): string[] {
       const target = resolveProjectTarget(root, relative, { allowMissing: false });
       if ('status' in target || hasDeniedPathParts(target.absolute)) continue;
       const stat = fs.lstatSync(target.absolute);
-      if (stat.isFile() && !stat.isSymbolicLink() && stat.size <= MAX_SOURCE_FILE_BYTES) output.push(relative.split(path.sep).join('/'));
+      if (stat.isFile() && !stat.isSymbolicLink()) output.push(relative.split(path.sep).join('/'));
     }
   };
   visit(root);
