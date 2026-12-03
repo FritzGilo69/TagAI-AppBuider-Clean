@@ -48,3 +48,19 @@ test('Windows Sandbox execution remains explicitly unavailable until a runtime s
   assert.match(getWindowsSandboxUnavailableReason('win32') || '', /not implemented/i);
   assert.match(getWindowsSandboxUnavailableReason('linux') || '', /No host execution fallback/);
 });
+
+
+test('Windows Sandbox rejects overlapping host mappings that could bypass read-only folders', () => {
+  assert.throws(() => buildWindowsSandboxConfig({
+    workspaceSnapshot: 'C:\\TagAI\\snapshots',
+    dependencySnapshot: 'C:\\TagAI\\snapshots\\dependencies',
+  }), /must not overlap/i);
+  assert.throws(() => buildWindowsSandboxConfig({
+    workspaceSnapshot: 'C:\\TagAI\\snapshots\\workspace',
+    dependencySnapshot: 'c:\\tagai\\snapshots\\workspace',
+  }), /must not overlap/i);
+  assert.doesNotThrow(() => buildWindowsSandboxConfig({
+    workspaceSnapshot: 'C:\\TagAI\\snapshots\\workspace',
+    dependencySnapshot: 'C:\\TagAI\\snapshots\\dependencies',
+  }));
+});

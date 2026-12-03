@@ -52,6 +52,19 @@ export function buildWindowsSandboxConfig(options: WindowsSandboxConfigOptions):
   if (options.runtimeSnapshot) folders.push({ hostFolder: validateWindowsHostFolder(options.runtimeSnapshot), sandboxFolder: GUEST_PATHS.runtime, readOnly: true });
   if (options.runnerSnapshot) folders.push({ hostFolder: validateWindowsHostFolder(options.runnerSnapshot), sandboxFolder: GUEST_PATHS.runner, readOnly: true });
 
+  // A writable parent mapping would silently make any nested read-only mapping
+  // writable too. Reject all overlapping host mappings, case-insensitively.
+  const normalizedHosts = folders.map((folder) => folder.hostFolder.replace(/\\\\+$/, '').toLowerCase());
+  for (let left = 0; left < normalizedHosts.length; left += 1) {
+    for (let right = left + 1; right < normalizedHosts.length; right += 1) {
+      const a = normalizedHosts[left];
+      const b = normalizedHosts[right];
+      if (a === b || a.startsWith(`${b}\\\\`) || b.startsWith(`${a}\\\\`)) {
+        throw new Error('Windows Sandbox host folder mappings must not overlap.');
+      }
+    }
+  }
+
   const mappedFolders = folders.map(({ hostFolder, sandboxFolder, readOnly }) => [
     '    <MappedFolder>',
     `      <HostFolder>${escapeXml(hostFolder)}</HostFolder>`,
