@@ -75,6 +75,7 @@ test('dependency snapshot copies only in-tree targets and never bind-mounts host
   try {
     fs.symlinkSync('../pkg/cli.js', path.join(source, '.bin', 'pkg-cli'));
     fs.symlinkSync(outside, path.join(source, 'outside-link'));
+    fs.symlinkSync(path.join(source, 'pkg'), path.join(source, 'pkg-dir-link'));
   } catch (error) { t.skip(String(error)); return; }
   try {
     const budget = { files: 0, bytes: 0, entries: 0 };
@@ -82,6 +83,7 @@ test('dependency snapshot copies only in-tree targets and never bind-mounts host
     assert.equal(fs.readFileSync(path.join(target, 'pkg', 'cli.js'), 'utf8'), '#!/usr/bin/env node\\n');
     assert.equal(fs.readFileSync(path.join(target, '.bin', 'pkg-cli'), 'utf8'), '#!/usr/bin/env node\\n');
     assert.equal(fs.existsSync(path.join(target, 'outside-link')), false);
+    assert.equal(fs.existsSync(path.join(target, 'pkg-dir-link')), false, 'symlinked directories must not be traversed');
     assert.equal(fs.existsSync(path.join(target, 'pkg', '.env')), false);
     assert.equal(fs.existsSync(path.join(target, 'pkg', '.env.production')), false);
     assert.equal(fs.existsSync(path.join(target, 'pkg', '.env.example')), true);

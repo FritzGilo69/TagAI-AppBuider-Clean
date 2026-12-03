@@ -94,17 +94,12 @@ function withinDirectory(root: string, candidate: string): boolean {
   return relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
 }
 
-/** Copy an already-opened regular file without following a last-component symlink. */
-function copyRegularFileNoFollow(source: string, destination: string, budget: CopyBudget): void {
-  const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0);
-  const input = fs.openSync(source, flags);
+function copyOpenedRegularFile(input: number, destination: string, budget: CopyBudget): void {
   let output: number | undefined;
   try {
     const stat = fs.fstatSync(input);
     if (!stat.isFile() || stat.nlink > 1) return;
-    if (++budget.files > MAX_SNAPSHOT_FILES || (budget.bytes += stat.size) > MAX_SNAPSHOT_BYTES) {
-      throw new Error('Project and dependency snapshot exceeds the configured file or size limit.');
-    }
+    if (++budget.files > MAX_SNAPSHOT_FILES || (budget.bytes += stat.size) > MAX_SNAPSHOT_BYTES) throw new Error('Project and dependency snapshot exceeds the configured file or size limit.');
     output = fs.openSync(destination, fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_WRONLY, 0o600);
     const buffer = Buffer.allocUnsafe(64 * 1024);
     let position = 0;
@@ -116,10 +111,32 @@ function copyRegularFileNoFollow(source: string, destination: string, budget: Co
       position += count;
     }
     fs.fchmodSync(output, stat.mode & 0o111 ? 0o700 : 0o600);
-  } finally {
-    if (output !== undefined) fs.closeSync(output);
-    fs.closeSync(input);
-  }
+  } finally { if (output !== undefined) fs.closeSync(output); }
+}
+function copyRegularFileNoFollow(source: string, destination: string, budget: CopyBudget): void {
+  const input = fs.openSync(source, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+  try { copyOpenedRegularFile(input, destination, budget); } finally { fs.closeSync(input); }
+}
+function openRegularFileUnderRoot(rootFd: number, relativePath: string, rootDevice: number): number | null {
+  const parts = relativePath.split(path.sep).filter(Boolean);
+  if (!parts.length || parts.some(part => part === '.' || part === '..')) return null;
+  const directoryFlags = fs.constants.O_RDONLY | (fs.constants.O_DIRECTORY || 0) | (fs.constants.O_NOFOLLOW || 0);
+  let currentFd = fs.openSync(`/proc/self/fd/${rootFd}`, fs.constants.O_RDONLY | (fs.constants.O_DIRECTORY || 0));
+  try {
+    for (const part of parts.slice(0, -1)) {
+      const nextFd = fs.openSync(`/proc/self/fd/${currentFd}/${part}`, directoryFlags);
+      const stat = fs.fstatSync(nextFd);
+      fs.closeSync(currentFd); currentFd = nextFd;
+      if (!stat.isDirectory() || stat.dev !== rootDevice) return null;
+    }
+    const fileFd = fs.openSync(`/proc/self/fd/${currentFd}/${parts[parts.length - 1]}`, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+    const stat = fs.fstatSync(fileFd);
+    if (!stat.isFile() || stat.dev !== rootDevice || stat.nlink > 1) { fs.closeSync(fileFd); return null; }
+    return fileFd;
+  } catch (error: any) {
+    if (['ELOOP', 'ENOTDIR', 'ENOENT', 'EISDIR'].includes(error?.code)) return null;
+    throw error;
+  } finally { fs.closeSync(currentFd); }
 }
 
 /** Copy a project tree. Linux traversal is anchored to open directory descriptors
@@ -193,56 +210,51 @@ export function createIsolatedProjectSnapshot(sourceRoot: string, destinationRoo
   return budget;
 }
 
-/** Dependencies are copied into the disposable snapshot; no host node_modules path is bind-mounted. */
+/** Copy dependencies from an FD-anchored tree. Symlinked files are materialized
+ * only when their canonical target is an in-tree regular file. Symlinked directories
+ * and mount-boundary crossings are never traversed.
+ */
 export function copyIsolatedDependencies(sourceRoot: string, destinationRoot: string, budget: CopyBudget): void {
   let root: string;
-  try { root = fs.realpathSync.native(sourceRoot); }
-  catch (error: any) { if (error?.code === 'ENOENT') return; throw error; }
-  const rootStat = fs.lstatSync(sourceRoot);
-  if (!rootStat.isDirectory() || rootStat.isSymbolicLink()) throw new Error('The project dependency directory must be a regular directory.');
-  const activeDirectories = new Set<string>();
-  const visit = (sourceDir: string, destinationDir: string) => {
-    const real = fs.realpathSync.native(sourceDir);
-    if (!withinDirectory(root, real) || activeDirectories.has(real)) return;
-    const stat = fs.statSync(real);
-    if (!stat.isDirectory()) return;
-    activeDirectories.add(real);
+  try { root = fs.realpathSync.native(sourceRoot); } catch (error: any) { if (error?.code === 'ENOENT') return; throw error; }
+  const inputStat = fs.lstatSync(sourceRoot);
+  if (!inputStat.isDirectory() || inputStat.isSymbolicLink()) throw new Error('The project dependency directory must be a regular directory.');
+  const directoryFlags = fs.constants.O_RDONLY | (fs.constants.O_DIRECTORY || 0) | (fs.constants.O_NOFOLLOW || 0);
+  const rootFd = fs.openSync(root, directoryFlags);
+  const rootStat = fs.fstatSync(rootFd);
+  if (!rootStat.isDirectory()) { fs.closeSync(rootFd); throw new Error('The project dependency directory must be a regular directory.'); }
+  const rootDevice = rootStat.dev;
+  const visit = (directoryFd: number, destinationDir: string) => {
+    const anchored = `/proc/self/fd/${directoryFd}`;
     fs.mkdirSync(destinationDir, { recursive: false, mode: 0o700 });
-    try {
-      for (const entry of fs.readdirSync(sourceDir, { withFileTypes: true })) {
-        if (++budget.entries > MAX_SNAPSHOT_ENTRIES) throw new Error('Project and dependency snapshot exceeds the configured entry limit.');
-        const source = path.join(sourceDir, entry.name);
-        const destination = path.join(destinationDir, entry.name);
-        let resolved = source;
-        let childStat: fs.Stats;
+    for (const entry of fs.readdirSync(anchored, { withFileTypes: true })) {
+      if (++budget.entries > MAX_SNAPSHOT_ENTRIES) throw new Error('Project and dependency snapshot exceeds the configured entry limit.');
+      const name = entry.name, lowerName = name.toLowerCase();
+      const isEnvironmentFile = lowerName === '.env' || (lowerName.startsWith('.env.') && lowerName !== '.env.example');
+      if (BLOCKED_DIRS.has(lowerName) || BLOCKED_FILES.has(lowerName) || BLOCKED_SECRET_NAME.test(name) || BLOCKED_KEY_EXT.test(name) || isEnvironmentFile) continue;
+      const source = path.join(anchored, name), destination = path.join(destinationDir, name);
+      if (entry.isDirectory()) {
+        let childFd: number;
+        try { childFd = fs.openSync(source, directoryFlags); }
+        catch (error: any) { if (['ELOOP', 'ENOTDIR', 'ENOENT'].includes(error?.code)) continue; throw error; }
         try {
-          if (entry.isSymbolicLink()) {
-            resolved = fs.realpathSync.native(source);
-            if (!withinDirectory(root, resolved)) continue;
-            childStat = fs.statSync(resolved);
-          } else {
-            childStat = fs.lstatSync(source);
-            if (childStat.isSymbolicLink()) continue;
-          }
-        } catch { continue; }
-        const relativeName = entry.name;
-        const lowerName = relativeName.toLowerCase();
-        const isEnvironmentFile = lowerName === '.env' || (lowerName.startsWith('.env.') && lowerName !== '.env.example');
-        if (BLOCKED_DIRS.has(relativeName.toLowerCase()) || BLOCKED_FILES.has(relativeName.toLowerCase()) || BLOCKED_SECRET_NAME.test(relativeName) || BLOCKED_KEY_EXT.test(relativeName) || isEnvironmentFile) continue;
-        if (childStat.isDirectory()) {
-          visit(resolved, destination);
-        } else if (childStat.isFile()) {
-          copyRegularFileNoFollow(resolved, destination, budget);
-        }
+          const childStat = fs.fstatSync(childFd);
+          if (childStat.isDirectory() && childStat.dev === rootDevice) visit(childFd, destination);
+        } finally { fs.closeSync(childFd); }
+      } else if (entry.isFile()) {
+        const fileFd = fs.openSync(source, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+        try { copyOpenedRegularFile(fileFd, destination, budget); } finally { fs.closeSync(fileFd); }
+      } else if (entry.isSymbolicLink()) {
+        let canonical: string;
+        try { canonical = fs.realpathSync.native(source); } catch { continue; }
+        if (!withinDirectory(root, canonical)) continue;
+        const fileFd = openRegularFileUnderRoot(rootFd, path.relative(root, canonical), rootDevice);
+        if (fileFd === null) continue;
+        try { copyOpenedRegularFile(fileFd, destination, budget); } finally { fs.closeSync(fileFd); }
       }
-    } finally { activeDirectories.delete(real); }
+    }
   };
-  visit(root, destinationRoot);
-}
-
-export function isOutputLimitError(error: unknown): boolean {
-  return Boolean(error && typeof error === 'object' && 'code' in error &&
-    (error as { code?: unknown }).code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER');
+  try { visit(rootFd, destinationRoot); } finally { fs.closeSync(rootFd); }
 }
 
 function commandArgs(command: IsolatedCommand): string[] {
