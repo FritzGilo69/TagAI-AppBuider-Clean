@@ -276,3 +276,17 @@ test('preview refuses Electron and other native runtimes without OS isolation', 
   assert.match(nativeRuntime, /ISOLATED_RUNTIME_UNAVAILABLE/);
   assert.doesNotMatch(nativeRuntime, /safeSpawn\(|execFile\(|spawn\(/);
 });
+
+
+test('generated preview staging excludes project secrets and credential files', () => {
+  const stageFunction = sliceBetween(serverSource, 'function stageGeneratedProjectForPreview', '// Auto-heal: remove duplicate/stray component files');
+  assert.match(stageFunction, /\.env\(\?:\\\.\*\)\?/);
+  assert.match(stageFunction, /\.npmrc/);
+  assert.match(stageFunction, /\.netrc/);
+  assert.match(stageFunction, /credentials\?/);
+  assert.match(stageFunction, /secrets\?/);
+  assert.match(stageFunction, /service\[-_\]\?account/);
+  assert.match(stageFunction, /\.pem\|key\|p12/);
+  assert.match(stageFunction, /\.ssh/);
+  assert.match(stageFunction, /\.aws/);
+});

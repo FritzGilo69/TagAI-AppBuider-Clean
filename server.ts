@@ -2970,7 +2970,14 @@ function stageGeneratedProjectForPreview(projectPath: string): string {
     dereference: false,
     filter: (source) => {
       const relative = path.relative(projectPath, source);
-      if (relative && (relative.split(path.sep)[0] === 'node_modules' || relative.split(path.sep)[0] === '.git' || relative.split(path.sep)[0] === 'dist' || relative.split(path.sep)[0] === 'release')) return false;
+      const segments = relative.split(path.sep).filter(Boolean);
+      const first = segments[0]?.toLowerCase() || '';
+      if (relative && ['node_modules', '.git', 'dist', 'release', '.ssh', '.aws', '.azure', '.kube', '.docker', '.gnupg'].includes(first)) return false;
+      const basename = segments[segments.length - 1]?.toLowerCase() || '';
+      if (/^\.env(?:\..*)?$/.test(basename) && basename !== '.env.example') return false;
+      if (['.npmrc', '.netrc', '.git-credentials'].includes(basename)) return false;
+      if (/(^|[._-])(?:credentials?|secrets?|service[-_]?account|api[-_]?keys?|private[-_]?keys?|tokens?)([._-]|$)/i.test(segments.join('/'))) return false;
+      if (/\.(?:pem|key|p12|pfx|p7b|p7c|jks|keystore)$/i.test(basename)) return false;
       try { if (fs.lstatSync(source).isSymbolicLink()) return false; } catch { return false; }
       return true;
     },
