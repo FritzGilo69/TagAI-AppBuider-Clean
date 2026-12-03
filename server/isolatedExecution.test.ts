@@ -166,7 +166,7 @@ test('snapshot rejects a file modified while its contents are being copied', () 
       // on other platforms the first file stat is the pre-copy snapshot.
       const finalCall = process.platform === 'linux' ? 3 : 2;
       if (fileStatCalls === finalCall) {
-        return Object.assign(Object.create(Object.getPrototypeOf(stat)), stat, { ctimeMs: stat.ctimeMs + 1 });
+        return Object.assign(Object.create(Object.getPrototypeOf(stat)), stat, { ctimeMs: Number(stat.ctimeMs) + 1 });
       }
       return stat;
     };
