@@ -1,0 +1,87 @@
+name: TagAI dependency verification and offline cache
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  prepare-dependencies:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out TagAI source
+        uses: actions/checkout@v4
+
+      - name: Set up supported Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+
+      # One online install populates a portable npm cache and validates the
+      # lockfile. The preparation script tries npmjs, npmmirror, Huawei, and
+      # Tencent registries, retaining integrity-verified cache entries between attempts.
+      - name: Download dependencies and create lockfile-bound cache
+        id: prepare
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path artifacts | Out-Null
+          Start-Transcript -Path 'artifacts/verification.log' -Force
+          try {
+            ./scripts/Prepare-Offline-Dependencies.ps1 `
+              -CacheDirectory .tagai-npm-cache `
+              -OutputPath artifacts/TagAI-npm-offline-cache.zip
+            if ($LASTEXITCODE -ne 0) { throw 'Offline cache preparation failed.' }
+          } catch {
+            Write-Error $_
+            throw $_
+          } finally {
+            Stop-Transcript
+          }
+
+      # Prove the exported cache can install the project with network access
+      # disabled, then run the real dependency-backed test/typecheck/lint/build.
+      - name: Verify exact Windows offline installer and full project checks
+        id: verify
+        if: steps.prepare.outcome == 'success'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          Start-Transcript -Path 'artifacts/verification.log' -Append
+          try {
+            .\scripts\Install-Dependencies.ps1 -Offline -CacheDirectory '.tagai-npm-cache'
+            if ($LASTEXITCODE -ne 0) { throw 'The Windows offline dependency installer failed.' }
+            npm run verify:full
+            if ($LASTEXITCODE -ne 0) { throw 'Dependency-backed project verification failed.' }
+          } catch {
+            Write-Error $_
+            throw $_
+          } finally {
+            Stop-Transcript
+          }
+
+      - name: Upload offline dependency cache
+        if: always() && hashFiles('artifacts/TagAI-npm-offline-cache.zip') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: tagai-npm-offline-cache-${{ github.sha }}
+          path: artifacts/TagAI-npm-offline-cache.zip
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Windows installer and verification transcript
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tagai-windows-verification-${{ github.sha }}
+          path: artifacts/verification.log
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Fail workflow if verification failed
+        if: always() && (steps.prepare.outcome != 'success' || steps.verify.outcome != 'success')
+        shell: pwsh
+        run: throw 'Offline cache preparation or dependency-backed verification failed. Review the uploaded transcript before treating TagAI as ready.'
