@@ -19,3 +19,16 @@ test('agent action parser rejects arbitrary tools, malformed JSON, and unsafe wr
 test('agent action parser validates verification command allowlist', () => {
   assert.throws(() => parseAgentActionResponse('{"tool":"run_check","input":{"check":"install"}}'), /only supports/);
 });
+
+
+test('parser accepts only the three fixed read-only Git inspection tools', () => {
+  for (const tool of ['git_status', 'git_diff', 'git_log']) {
+    const parsed = parseAgentActionResponse(JSON.stringify({ done: false, tool, input: {} }));
+    assert.equal(parsed.done, false);
+    if (!parsed.done) assert.equal(parsed.tool, tool);
+  }
+  assert.throws(
+    () => parseAgentActionResponse(JSON.stringify({ done: false, tool: 'git_push', input: {} })),
+    /not in TagAI’s allowlist/,
+  );
+});

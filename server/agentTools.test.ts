@@ -162,3 +162,44 @@ test('agent test check inventory includes the repository script-test suite', () 
     assert.ok(!files.includes('src/app.test.ts'), 'only src/utils tests belong to the npm test suite');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
+
+
+test('Git inspection tools are read-only and return bounded repository information', async () => {
+  const root = makeProject();
+  try {
+    await (await import('child_process')).execFileSync('git', ['init', '-q'], { cwd: root });
+    await (await import('child_process')).execFileSync('git', ['-C', root, 'config', 'user.email', 'tagai-test@example.invalid']);
+    await (await import('child_process')).execFileSync('git', ['-C', root, 'config', 'user.name', 'TagAI Test']);
+    await (await import('child_process')).execFileSync('git', ['-C', root, 'add', 'README.md']);
+    await (await import('child_process')).execFileSync('git', ['-C', root, 'commit', '-qm', 'initial']);
+    fs.writeFileSync(path.join(root, 'README.md'), 'changed working tree\\n');
+
+    const status = await executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'git_status' });
+    assert.equal(status.success, true);
+    assert.match(String(status.output), /README\\.md/);
+
+    const diff = await executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'git_diff' });
+    assert.equal(diff.success, true);
+    assert.match(String(diff.output), /changed working tree/);
+
+    const log = await executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'git_log' });
+    assert.equal(log.success, true);
+    assert.match(String(log.output), /initial/);
+
+    // The tools accept no model-supplied command arguments and do not mutate refs.
+    const branchBefore = String((await (await import('child_process')).execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'])).toString());
+    await executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'git_status', input: { args: '--config core.sshCommand=unsafe' } });
+    const branchAfter = String((await (await import('child_process')).execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'])).toString());
+    assert.equal(branchAfter, branchBefore);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('Git inspection tools reject projects outside a Git work tree', async () => {
+  const root = makeProject();
+  try {
+    await assert.rejects(
+      () => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'git_status' }),
+      /not inside a Git repository/,
+    );
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});

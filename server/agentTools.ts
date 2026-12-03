@@ -8,7 +8,7 @@ import { writeProjectFilesTransaction } from './projectFiles.ts';
 const execFileAsync = promisify(execFile);
 
 export type AgentPermissionMode = 'Ask' | 'Plan' | 'Auto';
-export type AgentToolName = 'list_files' | 'read_file' | 'search_text' | 'write_file' | 'run_check';
+export type AgentToolName = 'list_files' | 'read_file' | 'search_text' | 'write_file' | 'run_check' | 'git_status' | 'git_diff' | 'git_log';
 export interface AgentToolRequest {
   projectPath: string;
   mode: AgentPermissionMode;
@@ -142,6 +142,40 @@ export async function executeAgentTool(request: AgentToolRequest): Promise<Recor
     if (Buffer.byteLength(content, 'utf8') > 512 * 1024) throw new Error('Agent file writes are limited to 512 KB per file.');
     const result = writeProjectFilesTransaction(root, [{ relativePath, content }]);
     return { tool: request.tool, success: true, path: relativePath, writtenCount: result.writtenCount, cleanupWarnings: result.cleanupWarnings };
+  }
+
+  if (request.tool === 'git_status' || request.tool === 'git_diff' || request.tool === 'git_log') {
+    // Git access is deliberately read-only. Never pass model-controlled arguments
+    // to Git; each operation has a fixed argument vector and no shell is involved.
+    const gitArgs: Record<'git_status' | 'git_diff' | 'git_log', string[]> = {
+      git_status: ['--no-optional-locks', 'status', '--short', '--branch'],
+      git_diff: ['--no-pager', 'diff', '--no-ext-diff', '--unified=3', '--'],
+      git_log: ['--no-pager', 'log', '--oneline', '--decorate', '-n', '20'],
+    };
+    try {
+      const result = await execFileAsync('git', ['-C', root, ...gitArgs[request.tool]], {
+        cwd: root, timeout: 15_000, maxBuffer: 2 * 1024 * 1024, windowsHide: true,
+        env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_NOSYSTEM: '1' },
+        signal: request.signal,
+      });
+      return {
+        tool: request.tool,
+        success: true,
+        output: String(result.stdout || '').slice(0, 30_000),
+        truncated: String(result.stdout || '').length > 30_000,
+      };
+    } catch (error: any) {
+      const message = String(error?.stderr || error?.message || 'Git inspection failed.');
+      if (/not a git repository/i.test(message)) throw new Error('The selected project is not inside a Git repository.');
+      if (error?.code === 'ENOENT') throw new Error('Git is not installed or is not available on PATH.');
+      return {
+        tool: request.tool,
+        success: false,
+        exitCode: typeof error?.code === 'number' ? error.code : null,
+        output: String(error?.stdout || '').slice(0, 30_000),
+        error: message.slice(0, 4000),
+      };
+    }
   }
 
   if (request.tool === 'run_check') {
