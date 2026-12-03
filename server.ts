@@ -3709,7 +3709,7 @@ app.post('/api/chat', async (req: Request, res: Response) => {
     if (cleanMsg.length > 10_000) {
       return res.status(413).json({ error: 'Prompt is limited to 10,000 characters. Shorten the brief or attach the source files.' });
     }
-    console.log('[server] /api/chat:', { message: cleanMsg, workspace });
+    console.log('[server] /api/chat request received:', { messageLength: cleanMsg.length, workspace });
     const currentWorkspace = workspace || 'chat';
     const fallbackModelName =
       currentWorkspace === 'image'
@@ -4052,7 +4052,7 @@ FIRST IMPLEMENTATION CONTRACT — this is the first model pass after project cre
             : '';
           if (!textOutput) throw new Error('Gemini completed without returning any text.');
         }
-        console.log('[server] Gemini response:', textOutput);
+        console.log('[server] Gemini response received:', { characterCount: textOutput.length });
         const codeBlock = extractCodeBlock(textOutput);
 
         // Augment with image or video artifacts if generative intent was detected
