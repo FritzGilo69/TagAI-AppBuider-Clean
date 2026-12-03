@@ -53,7 +53,6 @@ export function buildBubblewrapArgs(snapshotPath: string, dependencySnapshotPath
     if (stat.isSymbolicLink()) args.push('--symlink', fs.realpathSync.native(dir), dir);
     else if (stat.isDirectory()) args.push('--ro-bind', dir, dir);
   }
-  if (dependencySnapshotPath) args.push('--dir', '/workspace/node_modules', '--ro-bind', dependencySnapshotPath, '/workspace/node_modules');
   args.push(
     '--clearenv',
     '--proc', '/proc',
@@ -67,8 +66,9 @@ export function buildBubblewrapArgs(snapshotPath: string, dependencySnapshotPath
     '--setenv', 'CI', '1',
     '--setenv', 'npm_config_cache', '/tmp/npm-cache',
     '--bind', snapshotPath, '/workspace',
-    '--chdir', '/workspace',
   );
+  if (dependencySnapshotPath) args.push('--dir', '/workspace/node_modules', '--ro-bind', dependencySnapshotPath, '/workspace/node_modules');
+  args.push('--chdir', '/workspace');
   return args;
 }
 
