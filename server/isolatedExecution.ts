@@ -184,7 +184,7 @@ export function createIsolatedProjectSnapshot(sourceRoot: string, destinationRoo
         }
       }
     };
-    try { visitFd(rootFd, destinationRoot);
+    try { visitFd(rootFd, destinationRoot); }
     finally { fs.closeSync(rootFd); }
     return budget;
   }
