@@ -57,7 +57,7 @@ test('run_check is disabled because project-controlled tooling is not sandboxed'
   const root = makeProject();
   try {
     fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ scripts: { test: 'echo SHOULD_NOT_RUN' } }));
-    await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'run_check' as any, input: { check: 'postinstall' } }), /disabled until TagAI provides an OS-level sandbox/);
+    await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'run_check' as never, input: { check: 'postinstall' } }), /disabled until TagAI provides an OS-level sandbox/);
     await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'run_check' as any, input: { check: 'test' } }), /disabled until TagAI provides an OS-level sandbox/);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

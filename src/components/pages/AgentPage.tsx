@@ -321,7 +321,7 @@ export const AgentPage: React.FC = () => {
     try {
       const response = await fetch('/api/agent/tool', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ projectPath: currentProjectPath, mode: permissionMode, approved: permissionMode === 'Ask', tool, input }),
+        body: JSON.stringify({ projectPath: currentProjectPath, mode: permissionMode, approved: permissionMode === 'Ask', tool, input: {} }),
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok || payload?.success === false) throw new Error(payload?.error || `Tool failed (HTTP ${response.status}).`);
