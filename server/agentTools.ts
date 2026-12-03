@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import os from 'os';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { assertWriteRoot, hasDeniedPathParts, resolveProjectTarget } from './paths.ts';
@@ -7,6 +8,27 @@ import { writeProjectFilesTransaction } from './projectFiles.ts';
 import { indexProjectKnowledge, searchProjectKnowledge } from './localRag.ts';
 
 const execFileAsync = promisify(execFile);
+
+/** Keep repository inspection from inheriting provider keys and unrelated host secrets. */
+export function buildAgentGitEnvironment(platform: NodeJS.Platform = process.platform, source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {
+    PATH: source.PATH || '',
+    HOME: os.tmpdir(),
+    GIT_OPTIONAL_LOCKS: '0',
+    GIT_TERMINAL_PROMPT: '0',
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_CONFIG_GLOBAL: platform === 'win32' ? 'NUL' : '/dev/null',
+    GIT_ATTR_NOSYSTEM: '1',
+    LC_ALL: 'C',
+  };
+  if (platform === 'win32') {
+    for (const key of ['SYSTEMROOT', 'SystemRoot', 'WINDIR', 'TEMP', 'TMP', 'ComSpec', 'PATHEXT']) {
+      if (source[key]) env[key] = source[key];
+    }
+    env.USERPROFILE = os.tmpdir();
+  }
+  return env;
+}
 
 export type AgentPermissionMode = 'Ask' | 'Plan' | 'Auto';
 export type AgentToolName = 'list_files' | 'read_file' | 'search_text' | 'write_file' | 'git_status' | 'git_diff' | 'git_log' | 'rag_index' | 'rag_search' | 'list_skills' | 'read_skill';
@@ -246,7 +268,7 @@ export async function executeAgentTool(request: AgentToolRequest): Promise<Recor
     try {
       const result = await execFileAsync('git', ['-C', root, ...gitArgs[request.tool]], {
         cwd: root, timeout: 15_000, maxBuffer: 2 * 1024 * 1024, windowsHide: true,
-        env: { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GIT_CONFIG_NOSYSTEM: '1' },
+        env: buildAgentGitEnvironment(),
         signal: request.signal,
       });
       return {

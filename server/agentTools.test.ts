@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { collectAgentTestFiles, executeAgentTool } from './agentTools.ts';
+import { buildAgentGitEnvironment, collectAgentTestFiles, executeAgentTool } from './agentTools.ts';
 import { registerWriteRoot } from './paths.ts';
 
 function makeProject(): string {
@@ -266,4 +266,29 @@ test('server tool boundary rejects unknown fields, non-string values and prototy
     await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'list_files', input: polluted }), /Unsafe agent tool input property/);
     await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'list_files', input: [] as never }), /plain object/);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+
+test('Git inspection receives a minimal environment without inherited API keys or user secrets', () => {
+  const source = {
+    PATH: '/safe/bin',
+    OPENAI_API_KEY: 'must-not-leak',
+    OLLAMA_CLOUD_API_KEY: 'must-not-leak-either',
+    AWS_SECRET_ACCESS_KEY: 'must-not-leak',
+    HOME: '/home/real-user',
+    GIT_CONFIG_GLOBAL: '/home/real-user/.gitconfig',
+  } as NodeJS.ProcessEnv;
+  const linux = buildAgentGitEnvironment('linux', source);
+  assert.equal(linux.PATH, '/safe/bin');
+  assert.equal(linux.GIT_CONFIG_GLOBAL, '/dev/null');
+  assert.equal(linux.GIT_CONFIG_NOSYSTEM, '1');
+  assert.equal(linux.OPENAI_API_KEY, undefined);
+  assert.equal(linux.OLLAMA_CLOUD_API_KEY, undefined);
+  assert.equal(linux.AWS_SECRET_ACCESS_KEY, undefined);
+  assert.notEqual(linux.HOME, '/home/real-user');
+
+  const windows = buildAgentGitEnvironment('win32', { ...source, SYSTEMROOT: 'C:\\\\Windows', TEMP: 'C:\\\\Temp' });
+  assert.equal(windows.GIT_CONFIG_GLOBAL, 'NUL');
+  assert.equal(windows.SYSTEMROOT, 'C:\\\\Windows');
+  assert.equal(windows.OPENAI_API_KEY, undefined);
 });
