@@ -47,7 +47,10 @@ export function buildBubblewrapArgs(snapshotPath: string, nodeModulesPath: strin
     '--ro-bind', '/usr', '/usr',
   ];
   for (const dir of ['/bin', '/lib', '/lib64']) {
-    if (fs.existsSync(dir)) args.push('--ro-bind', dir, dir);
+    if (!fs.existsSync(dir)) continue;
+    const stat = fs.lstatSync(dir);
+    if (stat.isSymbolicLink()) args.push('--symlink', fs.realpathSync.native(dir), dir);
+    else if (stat.isDirectory()) args.push('--ro-bind', dir, dir);
   }
   args.push(
     '--proc', '/proc',
@@ -138,10 +141,13 @@ export async function runIsolatedProjectCommand(request: IsolatedExecutionReques
   try {
     createIsolatedProjectSnapshot(projectRoot, snapshotPath);
     const npmPath = process.env.TAGAI_NPM_PATH || '/usr/bin/npm';
-    const args = [...buildBubblewrapArgs(snapshotPath, nodeModulesPath), '--', npmPath, ...commandArgs(request.command)];
+    const prlimitPath = '/usr/bin/prlimit';
+    if (!fs.existsSync(npmPath) || !fs.existsSync(prlimitPath)) throw new Error('The isolated Node/npm runtime or Linux resource-limit utility is unavailable. No host fallback was attempted.');
+    const sandboxArgs = [...buildBubblewrapArgs(snapshotPath, nodeModulesPath), '--', npmPath, ...commandArgs(request.command)];
+    const args = ['--as=4294967296', '--nproc=64', '--fsize=268435456', '--cpu=180', '--', bwrap, ...sandboxArgs];
     const timeoutMs = Math.max(1_000, Math.min(180_000, request.timeoutMs ?? 120_000));
     try {
-      const result = await execFileAsync(bwrap, args, {
+      const result = await execFileAsync(prlimitPath, args, {
         cwd: tempRoot,
         env: { PATH: '/usr/bin:/bin', LANG: 'C.UTF-8' },
         timeout: timeoutMs,
@@ -154,7 +160,7 @@ export async function runIsolatedProjectCommand(request: IsolatedExecutionReques
       return { success: true, command: request.command, exitCode: 0, output: output.slice(0, MAX_OUTPUT_BYTES), truncated: output.length > MAX_OUTPUT_BYTES, durationMs: Date.now() - started, backend: 'linux-bubblewrap' };
     } catch (error: any) {
       const output = String(error?.stdout || '') + String(error?.stderr || '');
-      if (error?.code === 'ENOENT') throw new Error('bubblewrap or the configured npm runtime could not be started. No host fallback was attempted.');
+      if (error?.code === 'ENOENT') throw new Error('The Linux isolation runtime could not be started. No host fallback was attempted.');
       if (error?.killed || error?.signal === 'SIGKILL') throw new Error(`Isolated project command exceeded its ${timeoutMs} ms time limit or was terminated.`);
       return { success: false, command: request.command, exitCode: typeof error?.code === 'number' ? error.code : null, output: output.slice(0, MAX_OUTPUT_BYTES), truncated: output.length > MAX_OUTPUT_BYTES, durationMs: Date.now() - started, backend: 'linux-bubblewrap' };
     }
