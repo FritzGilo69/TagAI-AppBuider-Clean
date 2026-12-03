@@ -19,7 +19,9 @@ test('chat diagnostics never launch project-controlled processes on the host', (
   const routeStart = server.indexOf("app.post('/api/chat'");
   const routeEnd = server.indexOf("\n});", routeStart) + 4;
   const route = server.slice(routeStart, routeEnd);
-  assert.match(route, /Runtime execution skipped: project code is not run on the TagAI host/);
+  assert.match(route, /runIsolatedProjectCommand/);
+  assert.match(route, /diagnosticsAllowed && projectMode/);
+  assert.match(route, /command: 'test'/);
   assert.match(route, /inspectSourceForBlankRender/);
   assert.doesNotMatch(route, /runDiagnosticProcess|execFile\(|spawn\(|npmCommand|diagnosticFile/);
 });
