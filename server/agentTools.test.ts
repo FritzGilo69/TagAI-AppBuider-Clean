@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { executeAgentTool } from './agentTools.ts';
+import { collectAgentTestFiles, executeAgentTool } from './agentTools.ts';
 import { registerWriteRoot } from './paths.ts';
 
 function makeProject(): string {
@@ -138,5 +138,23 @@ test('read_file supports bounded line windows for small-model context management
     assert.equal(result.nextStartLine, 61);
     assert.match(String(result.content), /^line-41/);
     assert.match(String(result.content), /line-60$/);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+
+test('agent test check inventory includes the repository script-test suite', () => {
+  const root = makeProject();
+  try {
+    fs.mkdirSync(path.join(root, 'scripts'));
+    fs.writeFileSync(path.join(root, 'scripts', 'offline.test.mjs'), 'import test from "node:test";');
+    fs.writeFileSync(path.join(root, 'server', 'server.test.ts'), 'import test from "node:test";');
+    fs.writeFileSync(path.join(root, 'src', 'app.test.ts'), 'import test from "node:test";');
+    fs.writeFileSync(path.join(root, 'root.test.ts'), 'import test from "node:test";');
+    const files = collectAgentTestFiles(root).map((file) => path.relative(root, file).split(path.sep).join('/'));
+    assert.deepEqual(files.sort(), ['scripts/offline.test.mjs', 'server/server.test.ts', 'src/utils/agent.test.ts', 'src/app.test.ts'].filter((file) => files.includes(file)).sort());
+    assert.ok(files.includes('scripts/offline.test.mjs'), 'script regression tests must not be silently skipped');
+    assert.ok(files.includes('server/server.test.ts'));
+    assert.ok(files.includes('src/app.test.ts'));
+    assert.ok(!files.includes('root.test.ts'));
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
