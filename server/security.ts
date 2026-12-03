@@ -133,7 +133,7 @@ export function isPrivateNetworkAddress(ip: string): boolean {
   // 169.254.0.0/16 (link-local)
   if (/^169\.254\.\d{1,3}\.\d{1,3}$/.test(clean)) return true;
   // IPv6 local / private
-  if (clean.startsWith('fe80:') || clean.startsWith('fc') || clean.startsWith('fd')) return true;
+  if (/^fe[89ab][0-9a-f]:/i.test(clean) || clean.startsWith('fc') || clean.startsWith('fd')) return true;
   return false;
 }
 

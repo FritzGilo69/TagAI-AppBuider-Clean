@@ -173,6 +173,11 @@ test('LAN mode rejects arbitrary DNS hostnames while accepting private IP hosts'
   assert.equal(isAllowedHost('192.168.1.20'), true);
   assert.equal(isAllowedHost('10.2.3.4'), true);
   assert.equal(isAllowedHost('172.32.0.1'), false);
+  assert.equal(isAllowedHost('fe80::1'), true);
+  assert.equal(isAllowedHost('fe90::1'), true);
+  assert.equal(isAllowedHost('fea0::1'), true);
+  assert.equal(isAllowedHost('febf::1'), true);
+  assert.equal(isAllowedHost('fec0::1'), false);
   setDynamicAllowRemote(false);
 });
 
