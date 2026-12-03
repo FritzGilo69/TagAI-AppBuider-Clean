@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { buildBubblewrapArgs, createIsolatedProjectSnapshot, getIsolationUnavailableReason } from './isolatedExecution.ts';
+import { buildBubblewrapArgs, copyIsolatedDependencies, createIsolatedProjectSnapshot, getIsolationUnavailableReason } from './isolatedExecution.ts';
 
 test('isolation capability fails closed outside Linux and without bubblewrap', () => {
   assert.match(getIsolationUnavailableReason('win32') || '', /No host execution fallback/);
@@ -12,13 +12,13 @@ test('isolation capability fails closed outside Linux and without bubblewrap', (
 });
 
 test('bubblewrap profile isolates namespaces, removes capabilities and disables networking', () => {
-  const args = buildBubblewrapArgs('/tmp/snapshot', '/tmp/project/node_modules');
+  const args = buildBubblewrapArgs('/tmp/snapshot');
   for (const flag of ['--unshare-user', '--unshare-pid', '--unshare-net', '--unshare-ipc', '--unshare-uts', '--cap-drop', '--ro-bind', '--tmpfs', '--proc', '--dev', '--bind', '--chdir', '--clearenv']) {
-    if (flag === '--clearenv') continue;
     assert.ok(args.includes(flag), `missing isolation option: ${flag}`);
   }
   assert.ok(args.includes('/workspace'));
-  assert.ok(args.includes('/workspace/node_modules'));
+  assert.ok(args.includes('/workspace'));
+  assert.ok(args.includes('--clearenv'));
 });
 
 test('snapshot excludes credentials, build artifacts, dependencies and symlinks', (t) => {
@@ -46,5 +46,29 @@ test('snapshot excludes credentials, build artifacts, dependencies and symlinks'
     assert.equal(fs.existsSync(path.join(target, 'src', 'main.ts')), true);
     assert.equal(fs.existsSync(path.join(target, '.env.example')), true);
     for (const excluded of ['.env', 'private.pem', 'node_modules', 'dist', 'linked.txt']) assert.equal(fs.existsSync(path.join(target, excluded)), false, excluded);
+  } finally { fs.rmSync(parent, { recursive: true, force: true }); }
+});
+
+test('dependency snapshot copies only in-tree targets and never bind-mounts host dependencies', (t) => {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'tagai-deps-test-'));
+  const source = path.join(parent, 'node_modules');
+  const target = path.join(parent, 'snapshot-node_modules');
+  const outside = path.join(parent, 'outside-secret.txt');
+  fs.mkdirSync(path.join(source, 'pkg'), { recursive: true });
+  fs.mkdirSync(path.join(source, '.bin'));
+  fs.writeFileSync(path.join(source, 'pkg', 'cli.js'), '#!/usr/bin/env node\\n');
+  fs.writeFileSync(outside, 'DO_NOT_COPY');
+  try {
+    fs.symlinkSync('../pkg/cli.js', path.join(source, '.bin', 'pkg-cli'));
+    fs.symlinkSync(outside, path.join(source, 'outside-link'));
+  } catch (error) { t.skip(String(error)); return; }
+  try {
+    const budget = { files: 0, bytes: 0 };
+    copyIsolatedDependencies(source, target, budget);
+    assert.equal(fs.readFileSync(path.join(target, 'pkg', 'cli.js'), 'utf8'), '#!/usr/bin/env node\\n');
+    assert.equal(fs.readFileSync(path.join(target, '.bin', 'pkg-cli'), 'utf8'), '#!/usr/bin/env node\\n');
+    assert.equal(fs.existsSync(path.join(target, 'outside-link')), false);
+    assert.equal(fs.existsSync(path.join(parent, 'snapshot', 'node_modules')), false);
+    assert.ok(budget.files >= 2);
   } finally { fs.rmSync(parent, { recursive: true, force: true }); }
 });

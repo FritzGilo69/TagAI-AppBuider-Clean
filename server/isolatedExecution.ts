@@ -179,7 +179,7 @@ export function copyIsolatedDependencies(sourceRoot: string, destinationRoot: st
           }
         } catch { continue; }
         const relativeName = entry.name;
-        if (BLOCKED_FILES.has(relativeName.toLowerCase()) || BLOCKED_SECRET_NAME.test(relativeName) || BLOCKED_KEY_EXT.test(relativeName)) continue;
+        if (BLOCKED_DIRS.has(relativeName.toLowerCase()) || BLOCKED_FILES.has(relativeName.toLowerCase()) || BLOCKED_SECRET_NAME.test(relativeName) || BLOCKED_KEY_EXT.test(relativeName) || /^(?:\\.env(?:\\..*)?)$/i.test(relativeName)) continue;
         if (childStat.isDirectory()) {
           visit(resolved, destination);
         } else if (childStat.isFile()) {
