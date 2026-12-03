@@ -9,7 +9,7 @@ if (typeof window !== 'undefined') {
   try {
     window.moveTo(0, 0);
     window.resizeTo(window.screen.availWidth, window.screen.availHeight);
-  } catch {}
+  } catch { /* Window sizing is unsupported in some embedded browser contexts. */ }
 }
 
 createRoot(document.getElementById('root')!).render(<App />);
