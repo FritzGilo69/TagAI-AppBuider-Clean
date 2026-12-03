@@ -37,6 +37,16 @@ function getProjectRoot(projectPath: string): string {
   return root.absolute;
 }
 
+/** Collect the same test-file families exercised by the repository's npm test script. */
+export function collectAgentTestFiles(root: string): string[] {
+  return walkFiles(root, 1000)
+    .filter((relative) =>
+      (relative.endsWith('.test.ts') && (relative.startsWith('src/utils/') || relative.startsWith('server/'))) ||
+      (relative.endsWith('.test.mjs') && relative.startsWith('scripts/')),
+    )
+    .map((relative) => path.join(root, relative));
+}
+
 function walkFiles(root: string, maxFiles = MAX_SEARCH_FILES): string[] {
   const output: string[] = [];
   const visit = (dir: string) => {
@@ -133,7 +143,7 @@ export async function executeAgentTool(request: AgentToolRequest): Promise<Recor
     const entrypoints: Record<string, { file: string; args: string[] }> = {
       typecheck: { file: path.join(nodeModules, 'typescript', 'bin', 'tsc'), args: ['--noEmit'] },
       lint: { file: path.join(nodeModules, 'eslint', 'bin', 'eslint.js'), args: ['.'] },
-      test: { file: path.join(nodeModules, 'tsx', 'dist', 'cli.mjs'), args: ['--test', ...walkFiles(root, 1000).filter((relative) => relative.endsWith('.test.ts') && (relative.startsWith('src/utils/') || relative.startsWith('server/'))).map((relative) => path.join(root, relative))] },
+      test: { file: path.join(nodeModules, 'tsx', 'dist', 'cli.mjs'), args: ['--test', ...collectAgentTestFiles(root)] },
       build: { file: path.join(nodeModules, 'vite', 'bin', 'vite.js'), args: ['build'] },
     };
     const entry = entrypoints[check];
