@@ -1,6 +1,6 @@
 # TagAI AppBuilder
 
-> **Release status:** v1.27.0 implementation is in progress and is **not release-certified**. See [REMAINING_ISSUES.md](./REMAINING_ISSUES.md) for dependency-backed, Windows x64, browser, and live-model checks that remain open.
+> **Release status:** v1.27.0 implementation is in progress and is **not release-certified**. See [docs/UNVERIFIED.md](./docs/UNVERIFIED.md) for dependency-backed, Windows x64, browser, and live-model checks that remain open.
 
 
 **Version 1.27.0** — implementation in progress

@@ -19,6 +19,11 @@ test('release version is consistent across package, lockfile, metadata, and READ
   assert.ok(readme.includes(`**Version ${version}**`), 'README version banner must match release metadata');
 });
 
+test('README release-status link points to the maintained verification record', () => {
+  assert.match(readme, /\[docs\/UNVERIFIED\.md\]\(\.\/docs\/UNVERIFIED\.md\)/);
+  assert.equal(fs.existsSync(new URL('../docs/UNVERIFIED.md', import.meta.url)), true);
+});
+
 test('shipped environment template is secret-free and documented', () => {
   const env = fs.readFileSync(new URL('../.env.example', import.meta.url), 'utf8');
   assert.match(readme, /Copy `\.env\.example` to `\.env`/);
