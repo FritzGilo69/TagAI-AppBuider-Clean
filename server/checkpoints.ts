@@ -59,15 +59,15 @@ function collectProjectFiles(projectRoot: string): { entries: ProjectWriteEntry[
       const relativePath = relativeDirectory ? `${relativeDirectory}/${item.name}` : item.name;
       const segments = relativePath.split('/').map((segment) => segment.toLowerCase());
       const basename = item.name.toLowerCase();
-      if (segments.some((segment) => EXCLUDED_DIRS.has(segment) || EXCLUDED_SECRET_DIRS.has(segment))) {
-        excluded.push(relativePath);
-        continue;
-      }
-      if (/^\.env(?:\.|$)/i.test(basename) && basename !== '.env.example') {
-        excluded.push(relativePath);
-        continue;
-      }
       const absolutePath = path.join(directory, item.name);
+      if (segments.some((segment) => EXCLUDED_DIRS.has(segment) || EXCLUDED_SECRET_DIRS.has(segment)) || hasDeniedPathParts(absolutePath)) {
+        excluded.push(relativePath);
+        continue;
+      }
+      if (/^\\.env(?:\\.|$)/i.test(basename) && basename !== '.env.example') {
+        excluded.push(relativePath);
+        continue;
+      }
       const stat = fs.lstatSync(absolutePath);
       if (stat.isSymbolicLink()) {
         throw new ProjectFileTransactionError(`Checkpoint stopped: symbolic link found at ${relativePath}. Remove or replace it before creating a checkpoint.`, 403);
