@@ -21,9 +21,9 @@ test('bubblewrap profile isolates namespaces, removes capabilities and disables 
   assert.ok(args.includes('2147483648'), 'workspace tmpfs must have a hard aggregate size limit');
   assert.ok(args.includes('268435456'), 'temporary storage tmpfs must have a hard size limit');
   const inputIndex = args.indexOf('/input');
-  assert.ok(inputIndex > 0 && args[inputIndex - 1] === '--ro-bind', 'source snapshot must be mounted read-only');
+  assert.ok(inputIndex > 1 && args[inputIndex - 2] === '--ro-bind', 'source snapshot must be mounted read-only');
   const workspaceTmpfsIndex = args.indexOf('/workspace');
-  assert.ok(workspaceTmpfsIndex > 0 && args[workspaceTmpfsIndex - 1] === '--tmpfs', 'writable workspace must be a size-bounded tmpfs');
+  assert.ok(workspaceTmpfsIndex > 2 && args[workspaceTmpfsIndex - 2] === '--tmpfs' && args[workspaceTmpfsIndex - 3] === '2147483648', 'writable workspace must be a size-bounded tmpfs');
   assert.ok(args.includes('/tmp/dependencies'));
   assert.ok(args.includes('/opt/node-runtime'));
   assert.ok(args.includes('/tagai-runtime'));
