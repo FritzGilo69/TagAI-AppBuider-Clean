@@ -149,7 +149,7 @@ app.post('/api/agent/tool', async (req: Request, res: Response) => {
 
 // Stateless MCP Streamable HTTP endpoint. It shares TagAI's per-session
 // credential gate and exposes only the existing project-scoped read-only tools.
-app.use('/mcp', requireSession);
+app.use('/mcp', rejectNonLoopback, requireSession);
 app.post('/mcp', async (req: Request, res: Response) => {
   const response = await handleMcpRequest(req.body);
   if (response.body) return res.status(response.status).json(response.body);

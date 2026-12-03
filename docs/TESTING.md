@@ -163,7 +163,7 @@ read-only inspection. Available tools are `tagai_list_files`, `tagai_read_file`,
 `tagai_search_text`, `tagai_git_status`, `tagai_git_diff`, and `tagai_git_log`.
 
 The endpoint uses the same per-session credential as TagAI's API. MCP clients must
-send that credential as a Bearer token and use the local TagAI server URL. The token
+send that credential in the `x-tagai-token` header and use the local TagAI server URL. The token
 is generated for the running TagAI session; do not publish it or expose the endpoint
 to an untrusted network. No file-writing, shell, package-install, network, or Git
 mutation tools are exposed. The endpoint is stateless and currently supports JSON

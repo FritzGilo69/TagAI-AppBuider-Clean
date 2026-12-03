@@ -71,7 +71,7 @@ test('GitHub workflow preserves preparation failures and uploads their transcrip
 test('primary CI performs dependency-backed semantic verification on Linux and Windows with registry fallback', () => {
   const ci = fs.readFileSync(path.join(process.cwd(), '.github', 'workflows', 'ci.yml'), 'utf8');
   assert.match(ci, /workflow_dispatch:/);
-  assert.match(ci, /os:\\s*\\[ubuntu-24\\.04, windows-latest\\]/);
+  assert.match(ci, /os:\s*\[ubuntu-24\.04, windows-latest\]/);
   assert.match(ci, /node-version:\s*['"]22\.16\.0['"]/);
   assert.match(ci, /node scripts\/ci-install-with-fallback\.mjs/);
   assert.match(ci, /npm run verify:full/);
