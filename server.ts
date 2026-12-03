@@ -55,6 +55,7 @@ import { ALL_MODELS } from './src/data/models.ts';
 import { openCodeUpstreamId } from './src/data/modelsOpenCode.ts';
 import { createLocalGenerationRouter } from './server/localGenerationRouter.ts';
 import { executeAgentTool } from './server/agentTools.ts';
+import { handleMcpRequest } from './server/mcpServer.ts';
 import { readOpenAICompatibleStream } from './server/openAIStream.ts';
 import { readJsonEventStream } from './server/jsonEventStream.ts';
 import { readOllamaNdjsonStream } from './server/ollamaNdjsonStream.ts';
@@ -145,6 +146,17 @@ app.post('/api/agent/tool', async (req: Request, res: Response) => {
 });
 
 
+
+// Stateless MCP Streamable HTTP endpoint. It shares TagAI's per-session
+// credential gate and exposes only the existing project-scoped read-only tools.
+app.use('/mcp', requireSession);
+app.post('/mcp', async (req: Request, res: Response) => {
+  const response = await handleMcpRequest(req.body);
+  if (response.body) return res.status(response.status).json(response.body);
+  return res.sendStatus(response.status);
+});
+app.get('/mcp', (_req: Request, res: Response) => res.sendStatus(405));
+app.delete('/mcp', (_req: Request, res: Response) => res.sendStatus(405));
 
 // CORS is denied for every /api route: no Access-Control-Allow-Origin header is
 // ever emitted, so a foreign origin cannot read a response or pass preflight.

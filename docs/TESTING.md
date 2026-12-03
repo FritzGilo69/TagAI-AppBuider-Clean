@@ -153,3 +153,20 @@ The suite launches the built application through TagAI's production preview serv
 It checks that the SPA renders, the health endpoint responds, and protected API
 routes reject requests without the per-session token. It does not replace full
 feature-by-feature UI workflows or real-provider/hardware tests.
+
+
+## MCP server integration
+
+TagAI exposes a stateless, authenticated MCP HTTP endpoint at `/mcp`. It implements
+JSON-RPC initialization, ping, tool discovery, and tool calls for project-scoped,
+read-only inspection. Available tools are `tagai_list_files`, `tagai_read_file`,
+`tagai_search_text`, `tagai_git_status`, `tagai_git_diff`, and `tagai_git_log`.
+
+The endpoint uses the same per-session credential as TagAI's API. MCP clients must
+send that credential as a Bearer token and use the local TagAI server URL. The token
+is generated for the running TagAI session; do not publish it or expose the endpoint
+to an untrusted network. No file-writing, shell, package-install, network, or Git
+mutation tools are exposed. The endpoint is stateless and currently supports JSON
+responses over HTTP POST; it does not provide server-sent event streaming or remote
+MCP server/client orchestration.
+
