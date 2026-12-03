@@ -12,13 +12,15 @@ test('isolation capability fails closed outside Linux and without bubblewrap', (
 });
 
 test('bubblewrap profile isolates namespaces, removes capabilities and disables networking', () => {
-  const args = buildBubblewrapArgs('/tmp/snapshot', '/tmp/dependencies');
+  const args = buildBubblewrapArgs('/tmp/snapshot', '/tmp/dependencies', '/opt/node-runtime');
   for (const flag of ['--unshare-user', '--unshare-pid', '--unshare-net', '--unshare-ipc', '--unshare-uts', '--cap-drop', '--ro-bind', '--tmpfs', '--proc', '--dev', '--bind', '--chdir', '--clearenv']) {
     assert.ok(args.includes(flag), `missing isolation option: ${flag}`);
   }
   assert.ok(args.includes('/workspace'));
   assert.ok(args.includes('/workspace'));
   assert.ok(args.includes('/tmp/dependencies'));
+  assert.ok(args.includes('/opt/node-runtime'));
+  assert.ok(args.includes('/tagai-runtime'));
   assert.ok(args.includes('--clearenv'));
   const dependencyPathIndex = args.indexOf('/tmp/dependencies');
   assert.ok(dependencyPathIndex > 0 && args[dependencyPathIndex - 1] === '--ro-bind' && args[dependencyPathIndex + 1] === '/workspace/node_modules', 'dependencies must be mounted read-only');

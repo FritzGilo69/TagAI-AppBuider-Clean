@@ -40,13 +40,16 @@ export function getIsolationUnavailableReason(platform = process.platform, bwrap
   return null;
 }
 
-export function buildBubblewrapArgs(snapshotPath: string, dependencySnapshotPath: string | null = null, nodePath = '/usr/local/bin:/usr/bin:/bin'): string[] {
+export function buildBubblewrapArgs(snapshotPath: string, dependencySnapshotPath: string | null = null, runtimeRoot = '/usr'): string[] {
+  const runtimeMountPath = runtimeRoot === '/usr' || runtimeRoot.startsWith('/usr/') ? runtimeRoot : '/tagai-runtime';
+  const nodePath = `${runtimeMountPath}/bin:/usr/local/bin:/usr/bin:/bin`;
   const args = [
     '--die-with-parent', '--new-session',
     '--unshare-user', '--uid', '0', '--gid', '0', '--unshare-pid', '--unshare-net', '--unshare-ipc', '--unshare-uts',
     '--cap-drop', 'ALL',
     '--ro-bind', '/usr', '/usr',
   ];
+  if (runtimeMountPath === '/tagai-runtime') args.push('--ro-bind', runtimeRoot, runtimeMountPath);
   for (const dir of ['/bin', '/lib', '/lib64']) {
     if (!fs.existsSync(dir)) continue;
     const stat = fs.lstatSync(dir);
@@ -154,7 +157,6 @@ export function copyIsolatedDependencies(sourceRoot: string, destinationRoot: st
   catch (error: any) { if (error?.code === 'ENOENT') return; throw error; }
   const rootStat = fs.lstatSync(sourceRoot);
   if (!rootStat.isDirectory() || rootStat.isSymbolicLink()) throw new Error('The project dependency directory must be a regular directory.');
-  fs.mkdirSync(destinationRoot, { recursive: false, mode: 0o700 });
   const activeDirectories = new Set<string>();
   const visit = (sourceDir: string, destinationDir: string) => {
     const real = fs.realpathSync.native(sourceDir);
@@ -221,10 +223,14 @@ export async function runIsolatedProjectCommand(request: IsolatedExecutionReques
       copyIsolatedDependencies(dependencyPath, dependencySnapshotPath, budget);
       dependencyMount = dependencySnapshotPath;
     }
-    const npmPath = process.env.TAGAI_NPM_PATH || '/usr/bin/npm';
+    const runtimeExecutable = fs.realpathSync.native(process.execPath);
+    const runtimeRoot = path.dirname(path.dirname(runtimeExecutable));
+    const runtimeMountPath = runtimeRoot === '/usr' || runtimeRoot.startsWith('/usr/') ? runtimeRoot : '/tagai-runtime';
+    const hostNpmPath = path.join(runtimeRoot, 'bin', 'npm');
+    const npmPath = fs.existsSync(hostNpmPath) ? path.join(runtimeMountPath, 'bin', 'npm') : '/usr/bin/npm';
     const prlimitPath = '/usr/bin/prlimit';
-    if (!fs.existsSync(npmPath) || !fs.existsSync(prlimitPath)) throw new Error('The isolated Node/npm runtime or Linux resource-limit utility is unavailable. No host fallback was attempted.');
-    const sandboxArgs = [...buildBubblewrapArgs(snapshotPath, dependencyMount), '--', npmPath, ...commandArgs(request.command)];
+    if (!fs.existsSync(npmPath === '/usr/bin/npm' ? npmPath : hostNpmPath) || !fs.existsSync(prlimitPath)) throw new Error('The isolated Node/npm runtime or Linux resource-limit utility is unavailable. No host fallback was attempted.');
+    const sandboxArgs = [...buildBubblewrapArgs(snapshotPath, dependencyMount, runtimeRoot), '--', npmPath, ...commandArgs(request.command)];
     const args = ['--as=4294967296', '--nproc=64', '--fsize=268435456', '--cpu=180', '--', bwrap, ...sandboxArgs];
     const timeoutMs = Math.max(1_000, Math.min(180_000, request.timeoutMs ?? 120_000));
     try {

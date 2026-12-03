@@ -44,6 +44,16 @@ jobs:
         if: runner.os == 'Linux'
         run: npx playwright install --with-deps chromium
 
+      - name: Install bubblewrap for real isolation boundary tests
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y bubblewrap
+
+      - name: Run real Linux sandbox boundary and timeout tests
+        if: runner.os == 'Linux'
+        env:
+          TAGAI_RUN_BWRAP_INTEGRATION: '1'
+        run: npx tsx --test server/isolatedExecution.integration.test.ts
+
       - name: Run production browser smoke tests
         if: runner.os == 'Linux'
         run: npx playwright test
