@@ -3812,7 +3812,7 @@ app.post('/api/chat', async (req: Request, res: Response) => {
           const src = readProjectText(guardedProjectPath, entryPoint, 100_000).slice(0, 2000);
           diagnosticOutput = src
             ? `Entry point source (${entryPoint}):\n\`\`\`\n${src}\n\`\`\`\n\nRuntime execution status:\n\`\`\`\n${diagnosticOutput}\n\`\`\``
-            : `Execution output:\n\`\`\`\n${diagnosticOutput}\n\`\`\``;
+            : `Runtime execution status:\n\`\`\`\n${diagnosticOutput}\n\`\`\``;
         }
       } catch {
                   if (clientController.signal.aborted) return; /* ignore exec errors */ }
