@@ -144,6 +144,8 @@ test('Agent page uses a real model response and does not simulate tool completio
   assert.doesNotMatch(agentPage, /handleApproveStep|setTimeout\(/);
   assert.doesNotMatch(agentPage, /run_check/);
   assert.match(agentPage, /Automated checks were not run/);
+  assert.match(agentPage, /No plan steps are marked complete/);
+  assert.doesNotMatch(agentPage, /status: 'completed'/);
   assert.match(agentPage, /checkpointId/);
   assert.match(agentPage, /restoreResponse/);
   assert.match(agentPage, /Execute plan with selected model \(Auto\)/);
