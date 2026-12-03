@@ -24,6 +24,12 @@ test('credential and system locations are denied', () => {
   assert.equal(hasDeniedPathParts('\\\\server\\share\\project'), true);
   assert.equal(hasDeniedPathParts('C:\\Users\\me\\.npmrc'), true);
   assert.equal(hasDeniedPathParts('C:\\Projects\\demo-app'), false);
+  assert.equal(hasDeniedPathParts('C:\\Projects\\demo-app\\credentials.json'), true);
+  assert.equal(hasDeniedPathParts('C:\\Projects\\demo-app\\google-service-account.json'), true);
+  assert.equal(hasDeniedPathParts('C:\\Projects\\demo-app\\secrets.yaml'), true);
+  assert.equal(hasDeniedPathParts('C:\\Projects\\demo-app\\private.pem'), true);
+  assert.equal(hasDeniedPathParts('C:\\Projects\\demo-app\\signing-key.p12'), true);
+  assert.equal(hasDeniedPathParts('C:\\Projects\\demo-app\\settings.json'), false);
 });
 
 test('canonicalDirectory resolves real directories', () => {

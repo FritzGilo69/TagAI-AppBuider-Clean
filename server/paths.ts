@@ -63,6 +63,10 @@ export function hasDeniedPathParts(absolute: string): boolean {
 
   const basename = segments[segments.length - 1] ?? '';
   if (DENIED_BASENAMES.has(basename)) return true;
+  // Common project-local credential bundles are often JSON/YAML/TOML rather
+  // than .env files. Keep these out of agent reads, search, and RAG indexing.
+  if (/(^|[._-])(credentials?|secrets?|service[-_]?account)([._-]|$)/i.test(basename)) return true;
+  if (/\.(?:pem|key|p12|pfx|p7b|p7c|jks|keystore)$/i.test(basename)) return true;
   if (/^\.env(?:\.|$)/i.test(basename) && basename !== '.env.example') return true;
   if (WINDOWS_DEVICE_NAMES.test(basename.replace(/\.[^.]*$/, ''))) return true;
 
