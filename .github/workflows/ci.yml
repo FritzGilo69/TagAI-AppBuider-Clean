@@ -1,0 +1,46 @@
+name: CI - semantic verification
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tagai-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Full verification (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - name: Check out TagAI
+        uses: actions/checkout@v4
+
+      - name: Set up supported Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+
+      - name: Install exact lockfile dependencies with automatic registry fallback
+        run: node scripts/ci-install-with-fallback.mjs
+
+      - name: Run semantic typecheck, lint, all tests and production build
+        run: npm run verify:full
+
+      - name: Upload dependency recovery log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tagai-ci-dependency-log-${{ matrix.os }}-${{ github.run_id }}
+          path: .tagai-ci-install.log
+          if-no-files-found: warn
+          retention-days: 14
