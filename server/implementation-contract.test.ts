@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 
-const serverSource = fs.readFileSync(path.join(process.cwd(), 'server.ts'), 'utf8');
+const serverSource = fs.readFileSync(path.join(process.cwd(), 'server.ts'), 'utf8').replace(/\r\n/g, '\n');
 
 function sliceBetween(source: string, start: string, end: string): string {
   const startIndex = source.indexOf(start);
