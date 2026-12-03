@@ -68,7 +68,7 @@ test('dependency snapshot copies only in-tree targets and never bind-mounts host
     fs.symlinkSync(outside, path.join(source, 'outside-link'));
   } catch (error) { t.skip(String(error)); return; }
   try {
-    const budget = { files: 0, bytes: 0 };
+    const budget = { files: 0, bytes: 0, entries: 0 };
     copyIsolatedDependencies(source, target, budget);
     assert.equal(fs.readFileSync(path.join(target, 'pkg', 'cli.js'), 'utf8'), '#!/usr/bin/env node\\n');
     assert.equal(fs.readFileSync(path.join(target, '.bin', 'pkg-cli'), 'utf8'), '#!/usr/bin/env node\\n');

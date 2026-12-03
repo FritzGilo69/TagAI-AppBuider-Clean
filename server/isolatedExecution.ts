@@ -8,6 +8,7 @@ import { assertWriteRoot } from './paths.ts';
 const execFileAsync = promisify(execFile);
 const MAX_SNAPSHOT_FILES = 20_000;
 const MAX_SNAPSHOT_BYTES = 512 * 1024 * 1024;
+const MAX_SNAPSHOT_ENTRIES = 50_000;
 const MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
 const BLOCKED_DIRS = new Set([
   '.git', '.ssh', '.aws', '.azure', '.kube', '.docker', '.gnupg',
@@ -49,7 +50,7 @@ export function buildBubblewrapArgs(snapshotPath: string, dependencySnapshotPath
     '--cap-drop', 'ALL',
     '--ro-bind', '/usr', '/usr',
   ];
-  if (runtimeMountPath === '/tagai-runtime') args.push('--ro-bind', runtimeRoot, runtimeMountPath);
+  if (runtimeMountPath === '/tagai-runtime') args.push('--dir', runtimeMountPath, '--ro-bind', runtimeRoot, runtimeMountPath);
   for (const dir of ['/bin', '/lib', '/lib64']) {
     if (!fs.existsSync(dir)) continue;
     const stat = fs.lstatSync(dir);
@@ -86,7 +87,7 @@ function isExcluded(relativePath: string, name: string, isDirectory: boolean): b
   return false;
 }
 
-interface CopyBudget { files: number; bytes: number; }
+interface CopyBudget { files: number; bytes: number; entries: number; }
 function withinDirectory(root: string, candidate: string): boolean {
   const relative = path.relative(root, candidate);
   return relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
@@ -126,13 +127,14 @@ export function createIsolatedProjectSnapshot(sourceRoot: string, destinationRoo
   const rootStat = fs.lstatSync(root);
   if (!rootStat.isDirectory() || rootStat.isSymbolicLink()) throw new Error('Project root must be a regular directory.');
   fs.mkdirSync(destinationRoot, { recursive: false, mode: 0o700 });
-  const budget: CopyBudget = { files: 0, bytes: 0 };
+  const budget: CopyBudget = { files: 0, bytes: 0, entries: 0 };
   const visit = (sourceDir: string, destinationDir: string, relativeDir = '') => {
     const currentReal = fs.realpathSync.native(sourceDir);
     if (!withinDirectory(root, currentReal) || fs.lstatSync(sourceDir).isSymbolicLink()) {
       throw new Error('Project directory changed or escaped its root while snapshotting.');
     }
     for (const entry of fs.readdirSync(sourceDir, { withFileTypes: true })) {
+      if (++budget.entries > MAX_SNAPSHOT_ENTRIES) throw new Error('Project snapshot exceeds the configured entry limit.');
       const relative = relativeDir ? path.join(relativeDir, entry.name) : entry.name;
       if (entry.isSymbolicLink() || isExcluded(relative, entry.name, entry.isDirectory())) continue;
       const source = path.join(sourceDir, entry.name);
@@ -167,6 +169,7 @@ export function copyIsolatedDependencies(sourceRoot: string, destinationRoot: st
     fs.mkdirSync(destinationDir, { recursive: false, mode: 0o700 });
     try {
       for (const entry of fs.readdirSync(sourceDir, { withFileTypes: true })) {
+        if (++budget.entries > MAX_SNAPSHOT_ENTRIES) throw new Error('Project and dependency snapshot exceeds the configured entry limit.');
         const source = path.join(sourceDir, entry.name);
         const destination = path.join(destinationDir, entry.name);
         let resolved = source;
@@ -231,7 +234,7 @@ export async function runIsolatedProjectCommand(request: IsolatedExecutionReques
     const prlimitPath = '/usr/bin/prlimit';
     if (!fs.existsSync(npmPath === '/usr/bin/npm' ? npmPath : hostNpmPath) || !fs.existsSync(prlimitPath)) throw new Error('The isolated Node/npm runtime or Linux resource-limit utility is unavailable. No host fallback was attempted.');
     const sandboxArgs = [...buildBubblewrapArgs(snapshotPath, dependencyMount, runtimeRoot), '--', npmPath, ...commandArgs(request.command)];
-    const args = ['--as=4294967296', '--nproc=64', '--fsize=268435456', '--cpu=180', '--', bwrap, ...sandboxArgs];
+    const args = ['--as=8589934592', '--nproc=64', '--nofile=256', '--fsize=268435456', '--core=0', '--cpu=180', '--', bwrap, ...sandboxArgs];
     const timeoutMs = Math.max(1_000, Math.min(180_000, request.timeoutMs ?? 120_000));
     try {
       const result = await execFileAsync(prlimitPath, args, {
