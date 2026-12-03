@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { randomBytes } from 'crypto';
-import { executeAgentTool } from './agentTools.ts';
+import { assertWriteRoot, hasDeniedPathParts, resolveProjectTarget } from './paths.ts';
 
 const INDEX_DIR = '.tagai';
 const INDEX_FILE = 'rag-index.json';
@@ -66,6 +66,32 @@ function safeIndexPath(root: string): string {
   return file;
 }
 
+const RAG_SKIP_DIRS = new Set(['node_modules', '.git', '.next', 'dist', 'build', 'coverage', '.tagai', '.ssh', '.aws', '.azure', '.gnupg', '.kube', '.docker']);
+const MAX_SOURCE_FILE_BYTES = 256 * 1024;
+
+function collectEligibleFiles(root: string): string[] {
+  const output: string[] = [];
+  const visit = (directory: string, relativeDirectory = '') => {
+    if (output.length >= MAX_FILES) return;
+    for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+      if (output.length >= MAX_FILES) break;
+      if (entry.isSymbolicLink()) continue;
+      const relative = relativeDirectory ? path.join(relativeDirectory, entry.name) : entry.name;
+      if (entry.isDirectory()) {
+        if (!RAG_SKIP_DIRS.has(entry.name.toLowerCase())) visit(path.join(directory, entry.name), relative);
+        continue;
+      }
+      if (!entry.isFile() || !ALLOWED_EXTENSIONS.has(path.extname(entry.name).toLowerCase())) continue;
+      const target = resolveProjectTarget(root, relative, { allowMissing: false });
+      if ('status' in target || hasDeniedPathParts(target.absolute)) continue;
+      const stat = fs.lstatSync(target.absolute);
+      if (stat.isFile() && !stat.isSymbolicLink() && stat.size <= MAX_SOURCE_FILE_BYTES) output.push(relative.split(path.sep).join('/'));
+    }
+  };
+  visit(root);
+  return output;
+}
+
 function splitChunks(source: string): string[] {
   const normalized = source.replace(/\r\n/g, '\n').trim();
   const chunks: string[] = [];
@@ -95,29 +121,29 @@ export async function indexProjectKnowledge(
 ): Promise<Record<string, unknown>> {
   const fetchImpl = options.fetchImpl || fetch;
   const config = embeddingConfig();
-  const inventory = await executeAgentTool({ projectPath, mode: 'Auto', tool: 'list_files' });
-  const files = (inventory.files as string[]).filter((file) => ALLOWED_EXTENSIONS.has(path.extname(file).toLowerCase())).slice(0, MAX_FILES);
+  const rootGuard = assertWriteRoot(projectPath);
+  if ('status' in rootGuard) throw new Error(rootGuard.error);
+  const root = rootGuard.absolute;
+  const files = collectEligibleFiles(root);
   const chunks: Array<{ path: string; text: string }> = [];
   let skippedFiles = 0;
   for (const file of files) {
     const fileChunkStart = chunks.length;
-    let startLine = 1;
-    let pages = 0;
     try {
-      while (startLine && pages < 10 && chunks.length < MAX_CHUNKS) {
-        const result = await executeAgentTool({ projectPath, mode: 'Auto', tool: 'read_file', input: { path: file, startLine, lineCount: 120 } });
-        const text = String(result.content || '');
-        for (const part of splitChunks(text)) {
+      const target = resolveProjectTarget(root, file, { allowMissing: false });
+      if ('status' in target) throw new Error(target.error);
+      const stat = fs.lstatSync(target.absolute);
+      if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAX_SOURCE_FILE_BYTES) throw new Error('File is not eligible for local indexing.');
+      const lines = fs.readFileSync(target.absolute, 'utf8').split(/\\r?\\n/);
+      for (let page = 0; page < 10 && page * 120 < lines.length && chunks.length < MAX_CHUNKS; page += 1) {
+        const pageText = lines.slice(page * 120, (page + 1) * 120).join('\\n');
+        for (const part of splitChunks(pageText)) {
           if (chunks.length >= MAX_CHUNKS) break;
           chunks.push({ path: file, text: part });
         }
-        const next = result.nextStartLine;
-        startLine = typeof next === 'number' ? next : 0;
-        pages += 1;
       }
     } catch {
-      // Skip oversized, unreadable, or otherwise unsupported files without
-      // discarding the useful project content already collected.
+      // Skip unreadable or changed files without discarding useful project content.
       chunks.splice(fileChunkStart);
       skippedFiles += 1;
     }
@@ -127,7 +153,6 @@ export async function indexProjectKnowledge(
   for (let offset = 0; offset < chunks.length; offset += 12) {
     vectors.push(...await embed(chunks.slice(offset, offset + 12).map((chunk) => chunk.text), fetchImpl, config.baseUrl, config.model));
   }
-  const root = path.resolve(projectPath);
   const index: RagIndex = {
     version: 1,
     projectPath: root,
