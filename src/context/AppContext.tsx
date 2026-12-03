@@ -1185,8 +1185,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         // This prevents losing transient project chats (ones without a locked path)
         const hasAnyActiveChatInLocalStorage = activeChatIdRef.current && chatsRef.current.some((chat) => chat.id === activeChatIdRef.current);
         if (activeWorkspaceRef.current === 'project' && !hasSavedProjectChat && !hasAnyActiveChatInLocalStorage) setActiveChatId(latestId);
-        if (activeWorkspace === 'project' && !localStorage.getItem('tagai_current_project_path')) setCurrentProjectPath(latestPath);
-        if (activeWorkspace === 'project' && !localStorage.getItem('tagai_workspace_view')) setWorkspaceView('preview');
+        if (activeWorkspaceRef.current === 'project' && !localStorage.getItem('tagai_current_project_path')) setCurrentProjectPath(latestPath);
+        if (activeWorkspaceRef.current === 'project' && !localStorage.getItem('tagai_workspace_view')) setWorkspaceView('preview');
         // Re-open the actual saved folder on startup. Never reconstruct a
         // synthetic React tree for an imported Python, desktop, or custom app.
         const restoreRequest = ++projectLoadRequestRef.current;
