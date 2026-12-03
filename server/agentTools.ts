@@ -149,9 +149,9 @@ export async function executeAgentTool(request: AgentToolRequest): Promise<Recor
     // Git access is deliberately read-only. Never pass model-controlled arguments
     // to Git; each operation has a fixed argument vector and no shell is involved.
     const gitArgs: Record<'git_status' | 'git_diff' | 'git_log', string[]> = {
-      git_status: ['--no-optional-locks', 'status', '--short', '--branch'],
-      git_diff: ['--no-pager', 'diff', '--no-ext-diff', '--unified=3', '--'],
-      git_log: ['--no-pager', 'log', '--oneline', '--decorate', '-n', '20'],
+      git_status: ['-c', 'core.fsmonitor=false', '-c', 'core.untrackedCache=false', '--no-optional-locks', 'status', '--short', '--branch'],
+      git_diff: ['-c', 'core.fsmonitor=false', '-c', 'core.untrackedCache=false', '--no-pager', 'diff', '--no-ext-diff', '--no-textconv', '--unified=3', '--'],
+      git_log: ['-c', 'core.fsmonitor=false', '-c', 'core.untrackedCache=false', '--no-pager', 'log', '--oneline', '--decorate', '-n', '20'],
     };
     try {
       const result = await execFileAsync('git', ['-C', root, ...gitArgs[request.tool]], {

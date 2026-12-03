@@ -194,6 +194,22 @@ test('Git inspection tools are read-only and return bounded repository informati
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
+test('Git inspection disables repository-configured fsmonitor hooks', async () => {
+  const root = makeProject();
+  try {
+    const child = await import('child_process');
+    child.execFileSync('git', ['init', '-q'], { cwd: root });
+    child.execFileSync('git', ['-C', root, 'config', 'user.email', 'tagai-test@example.invalid']);
+    child.execFileSync('git', ['-C', root, 'config', 'user.name', 'TagAI Test']);
+    child.execFileSync('git', ['-C', root, 'add', 'README.md']);
+    child.execFileSync('git', ['-C', root, 'commit', '-qm', 'initial']);
+    child.execFileSync('git', ['-C', root, 'config', 'core.fsmonitor', 'node -e "require(\'fs\').writeFileSync(\'fsmonitor-ran\', \'yes\')"']);
+    const result = await executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'git_status' });
+    assert.equal(result.success, true);
+    assert.equal(fs.existsSync(path.join(root, 'fsmonitor-ran')), false, 'repository-local fsmonitor command must never execute');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
 test('Git inspection tools reject projects outside a Git work tree', async () => {
   const root = makeProject();
   try {
