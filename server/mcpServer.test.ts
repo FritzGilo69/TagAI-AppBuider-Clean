@@ -11,7 +11,7 @@ test('MCP initialize negotiates supported protocol and advertises only safe capa
   assert.match(result.instructions, /Most tools are read-only/);
   assert.match(result.instructions, /tagai_rag_index creates or refreshes only/);
   assert.match(result.instructions, /loopback Ollama/);
-  assert.match(result.instructions, /Git mutations are not exposed/);
+  assert.match(result.instructions, /Git mutation tools are not exposed/);
 });
 
 test('MCP rejects unsupported protocol versions and malformed JSON-RPC', async () => {

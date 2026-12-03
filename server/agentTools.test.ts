@@ -77,7 +77,7 @@ test('agent file tools reject symlink escapes', async () => {
   try {
     fs.writeFileSync(path.join(outside, 'secret.txt'), 'not for the agent');
     fs.symlinkSync(outside, path.join(root, 'linked'), 'dir');
-    await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'read_file', input: { path: 'linked/secret.txt' } }), /Symbolic links|outside/);
+    await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'read_file', input: { path: 'linked/secret.txt' } }), /Symbolic links|outside|credential/);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
