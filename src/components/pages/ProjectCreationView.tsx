@@ -337,7 +337,7 @@ export const ProjectCreationView: React.FC<ProjectCreationViewProps> = ({
         }
       });
     return () => { mounted = false; };
-  }, []);
+  }, [initialDrive]);
 
   useEffect(() => {
     let mounted = true;
