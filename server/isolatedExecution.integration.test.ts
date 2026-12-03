@@ -71,7 +71,7 @@ setInterval(() => {}, 1000);
     );
     const hasDetachedChild = () => {
       for (const entry of fs.readdirSync('/proc')) {
-        if (!/^\\d+$/.test(entry)) continue;
+        if (!/^\d+$/.test(entry)) continue;
         try {
           const commandLine = fs.readFileSync(path.join('/proc', entry, 'cmdline'), 'utf8');
           if (commandLine.includes(childMarker)) return true;
