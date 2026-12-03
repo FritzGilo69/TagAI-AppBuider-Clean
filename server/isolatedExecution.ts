@@ -40,7 +40,7 @@ export function getIsolationUnavailableReason(platform = process.platform, bwrap
   return null;
 }
 
-export function buildBubblewrapArgs(snapshotPath: string, nodePath = '/usr/local/bin:/usr/bin:/bin'): string[] {
+export function buildBubblewrapArgs(snapshotPath: string, dependencySnapshotPath: string | null = null, nodePath = '/usr/local/bin:/usr/bin:/bin'): string[] {
   const args = [
     '--die-with-parent', '--new-session',
     '--unshare-user', '--uid', '0', '--gid', '0', '--unshare-pid', '--unshare-net', '--unshare-ipc', '--unshare-uts',
@@ -53,6 +53,7 @@ export function buildBubblewrapArgs(snapshotPath: string, nodePath = '/usr/local
     if (stat.isSymbolicLink()) args.push('--symlink', fs.realpathSync.native(dir), dir);
     else if (stat.isDirectory()) args.push('--ro-bind', dir, dir);
   }
+  if (dependencySnapshotPath) args.push('--dir', '/workspace/node_modules', '--ro-bind', dependencySnapshotPath, '/workspace/node_modules');
   args.push(
     '--clearenv',
     '--proc', '/proc',
@@ -214,11 +215,16 @@ export async function runIsolatedProjectCommand(request: IsolatedExecutionReques
   try {
     const budget = createIsolatedProjectSnapshot(projectRoot, snapshotPath);
     const dependencyPath = path.join(projectRoot, 'node_modules');
-    if (fs.existsSync(dependencyPath)) copyIsolatedDependencies(dependencyPath, path.join(snapshotPath, 'node_modules'), budget);
+    const dependencySnapshotPath = path.join(tempRoot, 'dependencies');
+    let dependencyMount: string | null = null;
+    if (fs.existsSync(dependencyPath)) {
+      copyIsolatedDependencies(dependencyPath, dependencySnapshotPath, budget);
+      dependencyMount = dependencySnapshotPath;
+    }
     const npmPath = process.env.TAGAI_NPM_PATH || '/usr/bin/npm';
     const prlimitPath = '/usr/bin/prlimit';
     if (!fs.existsSync(npmPath) || !fs.existsSync(prlimitPath)) throw new Error('The isolated Node/npm runtime or Linux resource-limit utility is unavailable. No host fallback was attempted.');
-    const sandboxArgs = [...buildBubblewrapArgs(snapshotPath), '--', npmPath, ...commandArgs(request.command)];
+    const sandboxArgs = [...buildBubblewrapArgs(snapshotPath, dependencyMount), '--', npmPath, ...commandArgs(request.command)];
     const args = ['--as=4294967296', '--nproc=64', '--fsize=268435456', '--cpu=180', '--', bwrap, ...sandboxArgs];
     const timeoutMs = Math.max(1_000, Math.min(180_000, request.timeoutMs ?? 120_000));
     try {
