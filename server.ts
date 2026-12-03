@@ -27,6 +27,7 @@ import {
 } from './server/security.ts';
 import { createChatSseWriter, createDisconnectAwareFetch } from './server/chatStreamTransport.ts';
 import { createChildDirectory } from './server/fsBrowser.ts';
+import { runIsolatedProjectCommand } from './server/isolatedExecution.ts';
 import {
   assertWriteRoot,
   canonicalDirectory,
@@ -3796,9 +3797,35 @@ app.post('/api/chat', async (req: Request, res: Response) => {
         const runtime = detectProjectRuntime(guardedProjectPath);
         diagnosticRuntime = `${runtime.label}: ${runtime.details}`;
         const entryPoint = runtime.entryPoint || targetFile;
-        // Never execute project-controlled scripts or entry points in the TagAI host process.
-        // Static inspection remains available until an OS-isolated execution broker is proven.
-        diagnosticOutput = 'Runtime execution skipped: project code is not run on the TagAI host. Use static findings below; isolated execution is not yet available.';
+        // Diagnostics are explicitly opt-in. Run only a declared test script
+        // through the OS-isolated runner; never invoke project code in this process.
+        diagnosticOutput = 'Runtime execution was not started: no verified isolated runner is available for this project/runtime.';
+        if (process.platform === 'linux') {
+          let testScriptAvailable = false;
+          try {
+            const manifest = JSON.parse(readProjectText(guardedProjectPath, 'package.json', 200_000) || '{}');
+            testScriptAvailable = typeof manifest?.scripts?.test === 'string' && manifest.scripts.test.trim().length > 0;
+          } catch { /* A missing or malformed manifest is not executable. */ }
+          if (testScriptAvailable) {
+            try {
+              const isolatedResult = await runIsolatedProjectCommand({
+                projectPath: guardedProjectPath,
+                command: 'test',
+                timeoutMs: 120_000,
+                signal: clientController.signal,
+              });
+              diagnosticOutput = [
+                `Isolated test command: ${isolatedResult.success ? 'PASSED' : 'FAILED'} (exit code: ${isolatedResult.exitCode ?? 'terminated'}; ${isolatedResult.durationMs} ms; ${isolatedResult.backend}).`,
+                isolatedResult.output,
+                isolatedResult.truncated ? '[Output truncated at the configured limit.]' : '',
+              ].filter(Boolean).join('\\n');
+            } catch (executionError: any) {
+              diagnosticOutput = `Isolated test execution unavailable or terminated: ${executionError?.message || 'unknown isolation error'}`;
+            }
+          } else {
+            diagnosticOutput = 'No package.json scripts.test command was found. Project code was not executed.';
+          }
+        }
         const sourceCandidates = [
           { name: targetFile || entryPoint || 'project source', content: targetContent || (entryPoint ? readProjectText(guardedProjectPath, entryPoint, 100_000) : '') },
           ...((options?.projectFiles || []) as any[])
