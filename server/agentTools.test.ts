@@ -226,7 +226,7 @@ test('project skills are discoverable and readable through bounded project-only 
   try {
     const skillsDir = path.join(root, '.tagai', 'skills', 'review');
     fs.mkdirSync(skillsDir, { recursive: true });
-    fs.writeFileSync(path.join(skillsDir, 'SKILL.md'), '---\\ndescription: Review changes for correctness\\n---\\n# Review workflow\\nInspect tests first.\\n');
+    fs.writeFileSync(path.join(skillsDir, 'SKILL.md'), '---\ndescription: Review changes for correctness\n---\n# Review workflow\nInspect tests first.\n');
     const listed = await executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'list_skills' });
     assert.equal(listed.success, true);
     assert.equal((listed.skills as Array<{ name: string }>)[0].name, 'review');
