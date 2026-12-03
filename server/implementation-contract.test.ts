@@ -235,3 +235,11 @@ test('source validation route uses the strict complete-batch validator and never
   assert.match(route, /results\.length !== candidates\.length/);
   assert.match(route, /ok: invalid\.length === 0 && results\.length === candidates\.length/);
 });
+
+test('chat endpoint accepts bounded base64 image data and forwards it to vision-capable providers', () => {
+  assert.match(serverSource, /data:\(image\\\/(?:png\|jpeg\|webp\|gif)\);base64/);
+  assert.match(serverSource, /inlineData: \{ mimeType: visionImage\.mimeType, data: visionImage\.base64 \}/);
+  assert.match(serverSource, /images: \[visionImage\.base64\]/);
+  assert.match(serverSource, /type: 'image_url'/);
+  assert.match(serverSource, /Image recognition is currently supported/);
+});

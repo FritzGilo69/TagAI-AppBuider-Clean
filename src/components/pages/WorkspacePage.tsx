@@ -1102,6 +1102,8 @@ export const WorkspacePage: React.FC = () => {
   };
 
   const [promptText, setPromptText] = useState('');
+  const [attachedImage, setAttachedImage] = useState<string | null>(null);
+  const imageInputRef = useRef<HTMLInputElement>(null);
   const promptInputRef = useRef<HTMLTextAreaElement>(null);
   const [autoRouteEnabled, setAutoRouteEnabled] = useState(true);
   const [permissionMode, setPermissionMode] = useState<'Ask' | 'Plan' | 'Auto'>('Ask');
@@ -1433,21 +1435,23 @@ export const WorkspacePage: React.FC = () => {
   };
 
   const handleSend = () => {
-    if (!promptText.trim() || isStreaming) return;
+    if ((!promptText.trim() && !attachedImage) || isStreaming) return;
     const trimmed = promptText.trim();
     if (SLASH_COMMANDS.some((command) => command.cmd === trimmed)) {
       runSlashCommand(trimmed);
       setPromptText('');
       return;
     }
-    const textToSend = promptText;
+    const textToSend = promptText.trim() || 'Please analyze this image and describe what you see.';
+    const imageToSend = attachedImage;
     setPromptText('');
+    setAttachedImage(null);
     const options = {
       ...(activeWorkspace === 'image' ? { aspectRatio, steps: stepsCount } : {}),
       ...(activeWorkspace === 'video' ? { duration: 5, fps: 24, motionIntensity: 6.5 } : {}),
       autoRoute: autoRouteEnabled,
     };
-    sendMessage(textToSend, options);
+    sendMessage(textToSend, { ...options, ...(imageToSend ? { imageDataUrl: imageToSend } : {}) });
   };
 
   const insertPromptCommand = (command: (typeof PROMPT_COMMANDS)[number]) => {
@@ -3195,8 +3199,25 @@ export const WorkspacePage: React.FC = () => {
 
         <div className="w-full max-w-[820px] space-y-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-2 shadow-sm transition-colors focus-within:border-[var(--accent)] @[560px]:rounded-2xl @[560px]:p-3">
           {/* Textarea (UI-7.3: text-[16px] on mobile to prevent unwanted zoom) */}
+          {attachedImage && (
+            <div className="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface-2)] p-2">
+              <img src={attachedImage} alt="Image attached for AI analysis" className="h-14 w-14 rounded-md object-cover" />
+              <span className="min-w-0 flex-1 text-xs text-[var(--text)]">Image ready for AI recognition</span>
+              <button type="button" onClick={() => setAttachedImage(null)} className="rounded-md px-2 py-1 text-xs text-[var(--muted)] hover:text-[var(--text)]" aria-label="Remove attached image">Remove</button>
+            </div>
+          )}
           <textarea
             ref={promptInputRef}
+            onPaste={(event) => {
+              const imageItem = Array.from(event.clipboardData.items).find((item) => item.type.startsWith('image/'));
+              const file = imageItem?.getAsFile();
+              if (!file) return;
+              event.preventDefault();
+              if (file.size > 8 * 1024 * 1024) { window.alert('Image is too large. Choose an image under 8 MB.'); return; }
+              const reader = new FileReader();
+              reader.onload = () => { if (typeof reader.result === 'string') setAttachedImage(reader.result); };
+              reader.readAsDataURL(file);
+            }}
             rows={2}
             value={promptText}
             maxLength={MAX_PROMPT_CHARS}
@@ -3241,11 +3262,22 @@ export const WorkspacePage: React.FC = () => {
           <div className="flex items-center justify-between pt-1 border-t border-[var(--border)] text-[12px] gap-2">
             <div className="flex items-center gap-1 sm:gap-1.5 flex-wrap">
               {/* Attach button */}
+              <input ref={imageInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="hidden" onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = '';
+                if (!file) return;
+                if (!file.type.startsWith('image/')) { window.alert('Choose an image file.'); return; }
+                if (file.size > 8 * 1024 * 1024) { window.alert('Image is too large. Choose an image under 8 MB.'); return; }
+                const reader = new FileReader();
+                reader.onload = () => { if (typeof reader.result === 'string') setAttachedImage(reader.result); };
+                reader.readAsDataURL(file);
+              }} />
               <IconButton
                 size="sm"
                 icon={<Paperclip className="w-4 h-4" />}
-                label="Attach file or image"
-                tooltip="Attach file or image"
+                label="Attach image for AI recognition"
+                tooltip="Attach image for AI recognition"
+                onClick={() => imageInputRef.current?.click()}
               />
 
               {/* Auto-Route button (UI-7.4) */}

@@ -2418,7 +2418,8 @@ ${error?.message || 'Unknown checkpoint error.'}`,
   // Interactive Message Sender for all workspaces
   const sendMessage = async (text: string, options?: Record<string, any>) => {
     const cleanText = text.trim();
-    if (!cleanText) return;
+    const imageDataUrl = typeof options?.imageDataUrl === 'string' ? options.imageDataUrl : '';
+    if (!cleanText && !imageDataUrl) return;
 
     let targetChatId = activeChatId;
     if (!targetChatId || !chats.some((chat) => chat.id === targetChatId && chat.kind === activeWorkspace)) {
@@ -2446,6 +2447,7 @@ ${error?.message || 'Unknown checkpoint error.'}`,
       sender: 'user',
       text: cleanText,
       timestamp: 'Just now',
+      ...(imageDataUrl ? { imageUrls: [imageDataUrl] } : {}),
     };
 
     setChatMessages((prev) => ({
@@ -3166,6 +3168,7 @@ ${error?.message || 'Unknown checkpoint error.'}`,
                 signal: controller.signal,
                 body: JSON.stringify({
                   message: cleanText,
+                  ...(imageDataUrl ? { imageDataUrl } : {}),
                   stream: activeWorkspace === 'chat' && !isProjectWorkspace,
                   model: targetModelName,
                   provider: targetModelProvider,

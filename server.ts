@@ -3713,11 +3713,27 @@ app.post('/api/chat', async (req: Request, res: Response) => {
     }
 
     const cleanMsg = message.trim();
+    const rawImageDataUrl = typeof req.body?.imageDataUrl === 'string' ? req.body.imageDataUrl : '';
+    let visionImage: { mimeType: string; base64: string } | null = null;
+    if (rawImageDataUrl) {
+      const match = rawImageDataUrl.match(/^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/]+=*)$/i);
+      if (!match || match[2].length > 11_200_000) return res.status(413).json({ error: 'Unsupported or oversized image. Use PNG, JPEG, WebP, or GIF under 8 MB.' });
+      visionImage = { mimeType: match[1].toLowerCase(), base64: match[2] };
+      if (!cleanMsg) return res.status(400).json({ error: 'Add a prompt describing what you want to know about the image.' });
+    }
     if (cleanMsg.length > 10_000) {
       return res.status(413).json({ error: 'Prompt is limited to 10,000 characters. Shorten the brief or attach the source files.' });
     }
     console.log('[server] /api/chat request received:', { messageLength: cleanMsg.length, workspace });
     const currentWorkspace = workspace || 'chat';
+    if (visionImage && !(
+      selectedModel?.provider === 'Google Gemini' ||
+      selectedModel?.provider === 'Ollama' ||
+      selectedModel?.provider === 'Ollama Cloud' ||
+      options?.directLocalConnection === true
+    )) {
+      return res.status(400).json({ error: 'Image recognition is currently supported with Google Gemini, Ollama vision models, Ollama Cloud vision models, and OpenAI-compatible direct local vision models. Select a vision-capable model and try again.' });
+    }
     const fallbackModelName =
       currentWorkspace === 'image'
         ? 'flux-schnell'
@@ -4014,7 +4030,10 @@ FIRST IMPLEMENTATION CONTRACT — this is the first model pass after project cre
         }
         contents.push({
           role: 'user',
-          parts: [{ text: cleanMsg }],
+          parts: [
+            { text: cleanMsg },
+            ...(visionImage ? [{ inlineData: { mimeType: visionImage.mimeType, data: visionImage.base64 } }] : []),
+          ],
         });
 
         let textOutput = '';
@@ -5147,7 +5166,7 @@ FIRST IMPLEMENTATION CONTRACT — this is the first model pass after project cre
               messages: [
                 ...(projectInstruction ? [{ role: 'system', content: projectInstruction }] : []),
                 ...priorMessages,
-                { role: 'user', content: cleanMsg },
+                { role: 'user', content: cleanMsg, ...(visionImage ? { images: [visionImage.base64] } : {}) },
               ],
               options: { temperature: 0.2 },
               stream: streamRequested,
@@ -5353,7 +5372,10 @@ FIRST IMPLEMENTATION CONTRACT — this is the first model pass after project cre
               messages: [
                 ...(projectInstruction ? [{ role: 'system', content: projectInstruction }] : []),
                 ...priorMessages,
-                { role: 'user', content: cleanMsg },
+                { role: 'user', content: visionImage ? [
+                  { type: 'text', text: cleanMsg },
+                  { type: 'image_url', image_url: { url: `data:${visionImage.mimeType};base64,${visionImage.base64}` } },
+                ] : cleanMsg },
               ],
               temperature: projectMode ? 0.15 : 0.35,
               max_tokens: options?.hwOptions?.numCtx || 4096,
@@ -5564,7 +5586,7 @@ FIRST IMPLEMENTATION CONTRACT — this is the first model pass after project cre
               messages: [
                 ...(projectInstruction ? [{ role: 'system', content: projectInstruction }] : []),
                 ...priorMessages,
-                { role: 'user', content: cleanMsg },
+                { role: 'user', content: cleanMsg, ...(visionImage ? { images: [visionImage.base64] } : {}) },
               ],
               options: {
                 num_ctx: options?.hwOptions?.numCtx || (projectMode ? 16384 : 4096), // Larger ctx for project code generation
