@@ -1,0 +1,628 @@
+import React, { useRef, useState } from 'react';
+import {
+  Bot,
+  Square,
+  Shield,
+  Map,
+  Zap,
+  CheckCircle2,
+  Clock,
+  Send,
+  Brain,
+} from 'lucide-react';
+import { Tooltip } from '../common/Tooltip';
+import { useApp } from '../../context/AppContext';
+import type { AgentStep, ChatMessage } from '../../types';
+import { parseAgentPlanResponse } from '../../utils/agentPlanner';
+import { parseAgentActionResponse } from '../../utils/agentAction';
+
+export const AgentPage: React.FC = () => {
+  const { allModels, currentProjectPath } = useApp();
+  const [permissionMode, setPermissionMode] = useState<'Ask' | 'Plan' | 'Auto'>('Plan');
+  const [isRunning, setIsRunning] = useState(false);
+  const [missionInput, setMissionInput] = useState('');
+  const [activeStepIndex, setActiveStepIndex] = useState(0);
+  const [mobileTab, setMobileTab] = useState<'chat' | 'strip'>('chat');
+  const [steps, setSteps] = useState<AgentStep[]>([]);
+  const [conversation, setConversation] = useState<ChatMessage[]>([{
+    id: 'agent-welcome',
+    chatId: 'agent',
+    sender: 'assistant',
+    text: 'TagAI task planner is ready. It uses a real selected model to produce structured, verifiable plans. The planner can prepare plans; restricted project tools are available in the execution panel.',
+    timestamp: 'Just now',
+    modelName: 'TagAI Planner',
+    provider: 'Local-first',
+  }]);
+  const [plannerStatus, setPlannerStatus] = useState('Ready to create a real model-generated plan.');
+  const [toolBusy, setToolBusy] = useState(false);
+  const [toolOutput, setToolOutput] = useState('');
+  const [lastMission, setLastMission] = useState('');
+  const [executionLog, setExecutionLog] = useState<string[]>([]);
+  const abortRef = useRef<AbortController | null>(null);
+
+  const localThreeB = allModels.find((model) => model.isLocal && model.category === 'text' && model.health !== 'offline' && /\b3(?:\.\d+)?\s*B\b/i.test(`${model.paramSize || ''} ${model.name}`));
+  const modelName = localThreeB?.name || 'No 3B model detected';
+  const modelProvider = localThreeB?.provider || 'Ollama (Local)';
+
+  const cyclePermission = () => {
+    if (permissionMode === 'Ask') setPermissionMode('Plan');
+    else if (permissionMode === 'Plan') setPermissionMode('Auto');
+    else setPermissionMode('Ask');
+  };
+
+  const getPermissionIcon = () => {
+    switch (permissionMode) {
+      case 'Ask': return <Shield className="w-3.5 h-3.5 text-[var(--accent)]" />;
+      case 'Plan': return <Map className="w-3.5 h-3.5 text-[var(--info)]" />;
+      case 'Auto': return <Zap className="w-3.5 h-3.5 text-[var(--warning)]" />;
+    }
+  };
+
+  const readSetting = (key: string, fallback: string) => {
+    try { return localStorage.getItem(key) || fallback; } catch { return fallback; }
+  };
+
+  const handleStartMission = async () => {
+    if (!missionInput.trim() || isRunning || toolBusy) return;
+    if (!localThreeB) {
+      setPlannerStatus('No available local 3B text model was found. Install or enable a 3B model in Model Hub before planning. TagAI will not silently switch to a larger model.');
+      return;
+    }
+    const mission = missionInput.trim();
+    setLastMission(mission);
+    setExecutionLog([]);
+    setMissionInput('');
+    setIsRunning(true);
+    setSteps([]);
+    setActiveStepIndex(0);
+    setPlannerStatus(`Asking ${modelName} to create a structured plan...`);
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    const userMsg: ChatMessage = {
+      id: `u-${Date.now()}`,
+      chatId: 'agent',
+      sender: 'user',
+      text: mission,
+      timestamp: 'Just now',
+    };
+    setConversation((prev) => [...prev, userMsg]);
+
+    const modeInstruction = permissionMode === 'Ask'
+      ? 'If essential details are missing, ask concise clarification questions and set needsClarification=true. Otherwise create a plan.'
+      : permissionMode === 'Auto'
+        ? 'Make reasonable, explicitly stated assumptions and produce a complete plan without asking questions.'
+        : 'Create a practical plan and state any assumptions.';
+    const planningPrompt = `You are TagAI's small-model task planner. Create a concise, verifiable engineering plan for this mission. ${modeInstruction}\n\nImportant: This page is currently plan-only. Do not claim to inspect files, run commands, edit code, execute tools, or complete steps. Every step must include a concrete verification method. Return valid JSON only, no markdown fences, using this exact shape: {"summary":"...","needsClarification":false,"clarifyingQuestions":[],"steps":[{"title":"...","description":"...","verification":"..."}]}. Return 1 to 8 steps.\n\nMission:\n${mission}`;
+
+    try {
+      const response = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          message: planningPrompt,
+          model: modelName,
+          provider: localThreeB.provider,
+          workspace: 'chat',
+          history: [],
+          options: {
+            requestTimeoutMs: 180000,
+            ollamaEndpoint: readSetting('tagai_ollama_endpoint', 'http://127.0.0.1:11434'),
+            directLocalConnection: readSetting('tagai_direct_local_enabled', 'false') === 'true',
+            directEndpoint: readSetting('tagai_direct_local_endpoint', 'http://127.0.0.1:11434'),
+            directProtocol: readSetting('tagai_direct_local_protocol', 'auto'),
+            hwOptions: {
+              numGpu: Number.isInteger(Number(readSetting('hw_num_gpu', '-1'))) ? Number(readSetting('hw_num_gpu', '-1')) : -1,
+              numCtx: Number(readSetting('hw_num_ctx', '4096')) > 0 ? Number(readSetting('hw_num_ctx', '4096')) : 4096,
+            },
+          },
+        }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload?.error || `Planner request failed (HTTP ${response.status}).`);
+      const rawText = String(payload?.text || payload?.message || '').trim();
+      const parsedPlan = parseAgentPlanResponse(rawText);
+      if (parsedPlan.kind === 'clarification') {
+        const questions = parsedPlan.questions.map((question) => `• ${question}`).join('\n');
+        setPlannerStatus('Waiting for clarification; no execution has occurred.');
+        setConversation((prev) => [...prev, {
+          id: `a-${Date.now()}`,
+          chatId: 'agent',
+          sender: 'assistant',
+          text: `${parsedPlan.summary}\n\n${questions}\n\nNo files were changed and no tools were executed.`,
+          timestamp: 'Just now',
+          modelName,
+          provider: modelProvider,
+        }]);
+        return;
+      }
+      const normalizedSteps: AgentStep[] = parsedPlan.steps.map((step, index) => ({
+        id: `step-${Date.now()}-${index}`,
+        stepNumber: index + 1,
+        title: step.title,
+        description: `${step.description}${step.description ? '\n' : ''}Verification: ${step.verification}`,
+        status: 'pending' as const,
+      }));
+      setSteps(normalizedSteps);
+      setActiveStepIndex(0);
+      setPlannerStatus(`Plan generated: ${normalizedSteps.length} steps awaiting review. No tools have been executed.`);
+      setConversation((prev) => [...prev, {
+        id: `a-${Date.now()}`,
+        chatId: 'agent',
+        sender: 'assistant',
+        text: `${String(parsedPlan.summary || 'I prepared a step-by-step plan for your mission.')}\n\n${normalizedSteps.map((step) => `${step.stepNumber}. **${step.title}**\n   ${step.description}`).join('\n\n')}\n\n**Plan only:** this page has not edited files, run commands, or marked any step complete.`,
+        timestamp: 'Just now',
+        modelName,
+        provider: modelProvider,
+        plan: normalizedSteps.map((step) => ({ step: step.stepNumber, text: step.title, done: false })),
+      }]);
+    } catch (error: any) {
+      const message = error?.name === 'AbortError'
+        ? 'Planning request was stopped in the interface. The server-side model call may continue until its own timeout.'
+        : error?.message || 'The planning request failed.';
+      setPlannerStatus(message);
+      setConversation((prev) => [...prev, {
+        id: `a-${Date.now()}`,
+        chatId: 'agent',
+        sender: 'assistant',
+        text: `I could not create a verified plan.\n\n${message}\n\nNo plan steps were marked complete and no project files were changed by this page.`,
+        timestamp: 'Just now',
+        modelName,
+        provider: modelProvider,
+      }]);
+    } finally {
+      if (abortRef.current === controller) abortRef.current = null;
+      setIsRunning(false);
+    }
+  };
+
+  const handleStop = () => {
+    abortRef.current?.abort();
+    setPlannerStatus('Stop requested. The active agent request is being cancelled; if the agent changed files, it will attempt checkpoint restoration.');
+  };
+
+  const handleExecuteMission = async () => {
+    if (!lastMission || !steps.length || !currentProjectPath || isRunning) return;
+    if (permissionMode !== 'Auto') {
+      setPlannerStatus('Model-driven multi-step execution is available only in Auto mode. Ask mode remains limited to explicit one-click tools.');
+      return;
+    }
+    if (!localThreeB) return;
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setIsRunning(true);
+    setExecutionLog([]);
+    setPlannerStatus('Creating a disk checkpoint before the 3B agent can make changes...');
+    const projectId = `agent-${Date.now().toString(36)}`;
+    let checkpointId = '';
+    let changedFiles = 0;
+    let verified = false;
+    let executedActions = 0;
+    let lastToolSucceeded = true;
+    const log: string[] = [];
+    const appendLog = (line: string) => {
+      log.push(line);
+      setExecutionLog([...log]);
+    };
+    const requestModel = async (prompt: string) => {
+      const response = await fetch('/api/chat', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
+        body: JSON.stringify({
+          message: prompt, model: modelName, provider: localThreeB.provider, workspace: 'chat', history: [],
+          options: {
+            requestTimeoutMs: 180000,
+            ollamaEndpoint: readSetting('tagai_ollama_endpoint', 'http://127.0.0.1:11434'),
+            directLocalConnection: readSetting('tagai_direct_local_enabled', 'false') === 'true',
+            directEndpoint: readSetting('tagai_direct_local_endpoint', 'http://127.0.0.1:11434'),
+            directProtocol: readSetting('tagai_direct_local_protocol', 'auto'),
+            hwOptions: {
+              numGpu: Number.isInteger(Number(readSetting('hw_num_gpu', '-1'))) ? Number(readSetting('hw_num_gpu', '-1')) : -1,
+              numCtx: Number(readSetting('hw_num_ctx', '4096')) > 0 ? Number(readSetting('hw_num_ctx', '4096')) : 4096,
+            },
+          },
+        }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload?.error || `3B agent request failed (HTTP ${response.status}).`);
+      return String(payload?.text || payload?.message || '').trim();
+    };
+    const callTool = async (tool: string, input: Record<string, string>) => {
+      const response = await fetch('/api/agent/tool', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
+        body: JSON.stringify({ projectPath: currentProjectPath, mode: 'Auto', approved: false, tool, input, checkpointId, checkpointProjectId: projectId }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || payload?.success === false) return { ...payload, tool, success: false, error: payload?.error || `Agent tool failed (HTTP ${response.status}).` };
+      return payload;
+    };
+
+    try {
+      const checkpointResponse = await fetch('/api/projects/checkpoints', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
+        body: JSON.stringify({ projectPath: currentProjectPath, projectId, projectName: currentProjectPath.split(/[\\/]/).filter(Boolean).pop() || 'Project', label: `Before 3B agent run ${new Date().toLocaleString()}`, appType: 'agent-workspace' }),
+      });
+      const checkpointPayload = await checkpointResponse.json().catch(() => ({}));
+      if (!checkpointResponse.ok || !checkpointPayload?.checkpoint?.id) throw new Error(checkpointPayload?.error || 'Could not create a recovery checkpoint. No agent changes were made.');
+      checkpointId = String(checkpointPayload.checkpoint.id);
+      appendLog(`Checkpoint created: ${checkpointId}`);
+
+      const inventory = await callTool('list_files', {});
+      let history = `Project file inventory (first 100 paths):\n${(inventory.files || []).slice(0, 100).join('\n')}`;
+      let finalSummary = '';
+      for (let turn = 0; turn < 8; turn += 1) {
+        setPlannerStatus(`3B agent action ${turn + 1}/8 — deciding the next bounded tool call...`);
+        const prompt = `You are TagAI's 3B coding agent operating inside one selected project. You must take exactly ONE next action per response, then wait for its result in the next turn. Never claim a tool ran unless its result appears in the history. Use only these tools: list_files, read_file, search_text, write_file, run_check. Input shapes: list_files {}; read_file {path, startLine?, lineCount?}; search_text {query}; write_file {path, content}; run_check {check: typecheck|test|build|lint}. All input values must be strings. read_file supports line windows; use nextStartLine to inspect later sections. No shell, no network, no package installation, no secrets, no path traversal, no deleting files. Prefer inspecting before editing. Make minimal, targeted changes. After any write_file action, you MUST run_check with typecheck or test or build and address failures before declaring done. If no safe useful action remains, return done=true and explain. Return one JSON object only, no markdown: {"done":false,"tool":"read_file","reason":"...","input":{"path":"src/App.tsx"}} OR {"done":true,"summary":"..."}. Tool inputs must be strings.\n\nMISSION:\n${lastMission.slice(0, 2500)}${lastMission.length > 2500 ? '\n[Mission text truncated to fit the selected small-model context.]' : ''}\n\nAPPROVED PLAN:\n${steps.map((step) => `${step.stepNumber}. ${step.title}: ${step.description.slice(0, 260)}`).join('\n')}\n\nEXECUTION HISTORY AND TOOL RESULTS:\n${history.slice(-8000)}\n\nIf a write_file action occurred after the last successful run_check, choose run_check now.`;
+        const raw = await requestModel(prompt);
+        const action = parseAgentActionResponse(raw);
+        if (action.done) {
+          if (executedActions === 0 || !lastToolSucceeded) {
+            history += `\nAgent attempted to finish without a successful tool action or immediately after a failed tool. It must inspect or recover before completion.`;
+            appendLog('Completion rejected: no successful action was recorded after the last failure.');
+            continue;
+          }
+          if (changedFiles > 0 && !verified) {
+            history += `\nAgent attempted to finish early. It must run a successful verification command before completion.`;
+            appendLog('Completion rejected: changes have not passed a verification check.');
+            continue;
+          }
+          finalSummary = action.summary;
+          break;
+        }
+        appendLog(`Action ${turn + 1}: ${action.tool} — ${action.reason || 'No reason supplied'}`);
+        const result = await callTool(action.tool, action.input);
+        executedActions += 1;
+        lastToolSucceeded = result.success !== false;
+        if (action.tool === 'write_file' && result.success === true) { changedFiles += 1; verified = false; }
+        if (action.tool === 'run_check' && result.success === true && ['typecheck', 'test', 'build'].includes(String(result.check))) verified = true;
+        let compactResult = '';
+        if (action.tool === 'read_file') {
+          const content = String(result.content || '');
+          compactResult = JSON.stringify({ success: result.success, path: result.path, startLine: result.startLine, endLine: result.endLine, totalLines: result.totalLines, nextStartLine: result.nextStartLine, content: content.slice(0, 4800), contentTruncated: content.length > 4800 });
+        } else if (action.tool === 'list_files') {
+          compactResult = JSON.stringify({ success: result.success, files: (result.files || []).slice(0, 100), truncated: result.truncated });
+        } else if (action.tool === 'search_text') {
+          compactResult = JSON.stringify({ success: result.success, matches: (result.matches || []).slice(0, 25), truncated: result.truncated });
+        } else {
+          compactResult = JSON.stringify({ ...result, stdout: String(result.stdout || '').slice(-3000), stderr: String(result.stderr || '').slice(-2000) }).slice(0, 5500);
+        }
+        history += `\n\nACTION ${turn + 1}: ${action.tool}\nINPUT: ${JSON.stringify(action.input)}\nRESULT: ${compactResult}`;
+        appendLog(`${result.success === false ? 'FAILED' : 'OK'}: ${action.tool}${action.tool === 'run_check' ? ` (${String(result.check)})` : ''}`);
+        if (action.tool === 'write_file') appendLog(`Wrote ${action.input.path}; recovery checkpoint remains available.`);
+        if (action.tool === 'run_check' && result.success === false) appendLog(`Verification failed; the model may attempt a repair. ${String(result.stderr || '').slice(0, 500)}`);
+        if (history.length > 10000) history = history.slice(-8000);
+      }
+      if (!finalSummary) throw new Error('The 3B agent reached its eight-action limit without completing and verifying the task. Changes will be rolled back.');
+      setPlannerStatus(`Agent finished: ${changedFiles} file write(s), ${verified ? 'verification passed' : 'no code changes requiring verification'}. Checkpoint ${checkpointId} retained.`);
+      setConversation((prev) => [...prev, { id: `a-${Date.now()}`, chatId: 'agent', sender: 'assistant', text: `${finalSummary}\n\nActions performed: ${log.join('\n')}\n\nRecovery checkpoint: ${checkpointId}`, timestamp: 'Just now', modelName, provider: modelProvider }]);
+      setSteps((prev) => prev.map((step) => ({ ...step, status: 'completed' })));
+    } catch (error: any) {
+      const reason = error?.name === 'AbortError' ? 'Agent run was stopped.' : error?.message || 'Agent execution failed.';
+      let rollbackMessage = 'No checkpoint was created; no rollback was attempted.';
+      if (checkpointId) {
+        try {
+          const restoreResponse = await fetch(`/api/projects/checkpoints/${encodeURIComponent(checkpointId)}/restore`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ projectPath: currentProjectPath, projectId }),
+          });
+          const restored = await restoreResponse.json().catch(() => ({}));
+          rollbackMessage = restoreResponse.ok ? `Rolled back to checkpoint ${checkpointId}; restored ${restored.filesRestored || 0} file(s).` : `ROLLBACK FAILED: ${restored?.error || 'unknown restore error'}; inspect project files immediately.`;
+        } catch (rollbackError: any) { rollbackMessage = `ROLLBACK FAILED: ${rollbackError?.message || 'unknown restore error'}; inspect project files immediately.`; }
+      }
+      setPlannerStatus(`${reason} ${rollbackMessage}`);
+      appendLog(rollbackMessage);
+      setConversation((prev) => [...prev, { id: `a-${Date.now()}`, chatId: 'agent', sender: 'assistant', text: `${reason}\n\n${rollbackMessage}`, timestamp: 'Just now', modelName, provider: modelProvider }]);
+      setSteps((prev) => prev.map((step) => ({ ...step, status: 'failed' })));
+    } finally {
+      if (abortRef.current === controller) abortRef.current = null;
+      setIsRunning(false);
+    }
+  };
+
+
+  const runAgentTool = async (tool: 'list_files' | 'run_check', input: Record<string, unknown> = {}) => {
+    if (toolBusy || isRunning) return;
+    if (!currentProjectPath) { setToolOutput('Open a project before using agent tools.'); return; }
+    if (permissionMode === 'Plan') { setToolOutput('Plan mode is read-only and cannot execute tools. Switch to Ask or Auto.'); return; }
+    setToolBusy(true);
+    setToolOutput(`Running ${tool}...`);
+    try {
+      const response = await fetch('/api/agent/tool', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ projectPath: currentProjectPath, mode: permissionMode, approved: permissionMode === 'Ask', tool, input }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || payload?.success === false) throw new Error(payload?.error || `Tool failed (HTTP ${response.status}).`);
+      if (tool === 'list_files') {
+        const files = Array.isArray(payload.files) ? payload.files : [];
+        setToolOutput(`Inspected ${files.length} project files${payload.truncated ? ' (list truncated)' : ''}.\n\n${files.join('\n')}`);
+      } else {
+        setToolOutput(`${payload.success ? 'PASSED' : 'FAILED'}: ${String(payload.check || input.check)}\nExit code: ${String(payload.exitCode)}\n\n${String(payload.stdout || '')}\n${String(payload.stderr || '')}`.trim());
+      }
+    } catch (error: any) { setToolOutput(error?.message || 'Agent tool failed.'); }
+    finally { setToolBusy(false); }
+  };
+
+  return (
+    <div className="flex-1 flex h-full bg-[var(--bg)] overflow-hidden select-none">
+      {/* Main Conversation Column (same layout as chat per UI-14) */}
+      <div className={`flex-1 flex flex-col h-full min-w-0 overflow-hidden relative ${mobileTab === 'strip' ? 'hidden lg:flex' : 'flex'}`}>
+        {/* Agent Top Header */}
+        <div className="h-11 px-3 sm:px-4 border-b border-[var(--border)] bg-[var(--surface)] flex items-center justify-between flex-shrink-0 z-10">
+          <div className="flex items-center gap-2 sm:gap-2.5">
+            <div className="w-7 h-7 rounded-[6px] bg-purple-500/15 text-purple-400 flex items-center justify-center flex-shrink-0">
+              <Bot className="w-4 h-4" />
+            </div>
+            <div>
+              <h2 className="text-[13px] font-semibold text-[var(--text)]">AI Coding Agent</h2>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {/* Mobile View Toggle */}
+            <div className="flex lg:hidden items-center p-0.5 rounded-[6px] bg-[var(--surface-2)] border border-[var(--border)]">
+              <button
+                type="button"
+                onClick={() => setMobileTab('chat')}
+                className={`px-2 py-0.5 rounded-[4px] text-[10px] font-medium transition-colors cursor-pointer ${
+                  mobileTab === 'chat'
+                    ? 'bg-[var(--accent)] text-[var(--accent-contrast)] font-semibold'
+                    : 'text-[var(--muted)] hover:text-[var(--text)]'
+                }`}
+              >
+                Chat
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileTab('strip')}
+                className={`px-2 py-0.5 rounded-[4px] text-[10px] font-medium transition-colors cursor-pointer ${
+                  mobileTab === 'strip'
+                    ? 'bg-[var(--accent)] text-[var(--accent-contrast)] font-semibold'
+                    : 'text-[var(--muted)] hover:text-[var(--text)]'
+                }`}
+              >
+                Plan ({steps.length})
+              </button>
+            </div>
+
+            {/* Permission Mode Chip (always visible per UI-14) */}
+            <Tooltip
+              content={`Permission mode: ${permissionMode}. Plan is read-only, Ask requires explicit tool approval, and Auto enables the bounded 3B agent loop.`}
+              position="bottom"
+            >
+              <button
+                type="button"
+                onClick={cyclePermission}
+                disabled={isRunning || toolBusy}
+                className="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 rounded-full border border-[var(--border)] bg-[var(--surface-2)] text-[10px] sm:text-[11px] font-medium text-[var(--text)] hover:bg-[var(--border)] cursor-pointer transition-colors"
+              >
+                {getPermissionIcon()}
+                <span>{permissionMode}</span>
+              </button>
+            </Tooltip>
+          </div>
+        </div>
+
+        {/* Message Stream */}
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4 flex flex-col items-center">
+          <div className="w-full max-w-[760px] space-y-4">
+            {conversation.map((msg) => {
+              if (msg.sender === 'user') {
+                return (
+                  <div key={msg.id} className="flex justify-end">
+                    <div className="max-w-[80%] rounded-[12px] px-3.5 py-2.5 bg-[var(--user-bubble)] border border-[var(--border)] text-[var(--text)] text-[13px] leading-relaxed select-text cursor-text">
+                      {msg.text}
+                    </div>
+                  </div>
+                );
+              }
+
+              return (
+                <div key={msg.id} className="w-full space-y-2.5">
+                  <div className="flex items-center gap-2 text-[12px] text-[var(--muted)]">
+                    <Bot className="w-3.5 h-3.5 text-[var(--accent)]" />
+                    <span className="font-semibold text-[var(--text)]">{msg.modelName}</span>
+                    <span>&bull;</span>
+                    <span className="text-[10px] px-1.5 py-0.5 rounded-[4px] bg-[var(--surface-2)] text-[var(--success)] font-medium">
+                      Autonomous
+                    </span>
+                  </div>
+
+                  {msg.thought && (
+                    <div className="p-2.5 rounded-[8px] bg-[var(--surface)] border border-[var(--border)] text-[11px] font-mono italic text-[var(--muted)] leading-relaxed select-text cursor-text">
+                      <div className="flex items-center gap-1.5 text-[var(--accent)] not-italic font-sans font-semibold mb-1">
+                        <Brain className="w-3.5 h-3.5" />
+                        <span>Agent Reasoning</span>
+                      </div>
+                      {msg.thought}
+                    </div>
+                  )}
+
+                  <div className="text-[13px] text-[var(--text)] leading-relaxed whitespace-pre-wrap select-text cursor-text">
+                    {msg.text}
+                  </div>
+                </div>
+              );
+            })}
+
+            {/* Quick Mission Suggestions */}
+            {conversation.length === 1 && (
+              <div className="p-3.5 rounded-[12px] bg-[var(--surface)] border border-[var(--border)] space-y-2.5">
+                <div className="text-[12px] font-medium text-[var(--muted)]">
+                  Formulate a mission for the autonomous agent:
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {[
+                    'Audit all source files and run comprehensive tests',
+                    'Refactor CSS variables into modular design tokens',
+                    'Package app as standalone native Windows EXE installer',
+                    'Add offline sync conflict resolution with SHA-256 verification',
+                  ].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setMissionInput(preset)}
+                      className="p-2.5 rounded-[8px] bg-[var(--surface-2)] hover:bg-[var(--border)] border border-[var(--border)] text-left text-[12px] text-[var(--text)] cursor-pointer transition-colors"
+                    >
+                      <div className="font-medium truncate">{preset}</div>
+                      <div className="text-[10px] text-[var(--muted)] mt-0.5">Click to load into mission prompt</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Composer Row */}
+        <div className="p-3 sm:p-4 pt-1 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] flex justify-center flex-shrink-0 z-10 border-t border-[var(--border)] bg-[var(--surface)]">
+          <div className="w-full max-w-[760px] flex items-center gap-2">
+            <input
+              type="text"
+              maxLength={7000}
+              value={missionInput}
+              onChange={(e) => setMissionInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleStartMission();
+                }
+              }}
+              placeholder="Describe a development task to plan..."
+              disabled={isRunning}
+              className="flex-1 px-3.5 py-2.5 rounded-[10px] bg-[var(--surface-2)] border border-[var(--border)] text-[13px] text-[var(--text)] placeholder-[var(--muted)] outline-hidden select-text cursor-text"
+            />
+            <button
+              type="button"
+              disabled={!missionInput.trim() || isRunning || toolBusy || !localThreeB}
+              onClick={handleStartMission}
+              className="px-4 py-2.5 rounded-[10px] bg-[var(--accent)] text-[var(--accent-contrast)] font-medium text-[12px] flex items-center gap-1.5 cursor-pointer hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity flex-shrink-0"
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span>Generate Plan</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Right-Side "Run" Strip (UI-14) */}
+      <aside className={`w-full lg:w-80 border-l border-[var(--border)] bg-[var(--surface)] flex flex-col h-full flex-shrink-0 select-none pb-[max(0.5rem,env(safe-area-inset-bottom,0px))] ${mobileTab === 'chat' ? 'hidden lg:flex' : 'flex'}`}>
+        {/* Run Strip Header: Step counter & Stop button (UI-14) */}
+        <div className="h-11 px-3.5 border-b border-[var(--border)] bg-[var(--surface-2)] flex items-center justify-between flex-shrink-0">
+          <div className="flex items-center gap-2">
+            <span className="font-semibold text-[13px] text-[var(--text)]">Plan Review</span>
+            <span className="px-2 py-0.5 rounded-[4px] bg-[var(--accent)]/15 text-[var(--accent)] font-mono text-[11px] font-bold">
+              {steps.length ? `Step ${activeStepIndex + 1} of ${steps.length}` : 'No plan'}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            {isRunning ? (
+              <button
+                type="button"
+                onClick={handleStop}
+                className="px-2 py-1 rounded-[6px] bg-red-500/20 hover:bg-red-500/30 text-red-400 font-semibold text-[11px] flex items-center gap-1 cursor-pointer transition-colors"
+              >
+                <Square className="w-3 h-3 fill-current" />
+                <span>Stop</span>
+              </button>
+            ) : (
+              <span className="text-[10px] text-[var(--muted)] font-medium font-mono">Ready</span>
+            )}
+          </div>
+        </div>
+
+        {/* Run Strip Scrollable Content */}
+        <div className="flex-1 overflow-y-auto p-3 space-y-4">
+          {/* Real model planner status; no fake tool execution or approval. */}
+          <div className="p-3 rounded-[10px] bg-[var(--surface-2)] border border-[var(--border)] space-y-2">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--text)]">
+              <Brain className="w-3.5 h-3.5 text-[var(--accent)]" />
+              <span>Model Planner</span>
+            </div>
+            <div className="text-[10px] text-[var(--muted)]">Model: <span className="font-mono text-[var(--text)]">{modelName}</span></div>
+            <div className="p-2 rounded-[6px] bg-[var(--bg)] border border-[var(--border)] text-[10px] leading-relaxed text-[var(--muted)]">
+              {!localThreeB ? 'No available local 3B text model found. Install/enable one in Model Hub; larger models will not be selected automatically.' : plannerStatus}
+            </div>
+            <div className="text-[10px] text-[var(--muted)]">
+              Server-enforced tools are available for project inspection, bounded edits and fixed verification commands. Plan is read-only; Ask requires explicit button approval; Auto enables the 3B tool loop.
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              <button type="button" disabled={toolBusy || isRunning || !currentProjectPath || permissionMode === 'Plan'} onClick={() => runAgentTool('list_files')} className="px-2 py-1 rounded border border-[var(--border)] text-[10px] disabled:opacity-40">Inspect files</button>
+              <button type="button" disabled={toolBusy || isRunning || !currentProjectPath || permissionMode === 'Plan'} onClick={() => runAgentTool('run_check', { check: 'test' })} className="px-2 py-1 rounded border border-[var(--border)] text-[10px] disabled:opacity-40">Run tests</button>
+              <button type="button" disabled={toolBusy || isRunning || !currentProjectPath || permissionMode === 'Plan'} onClick={() => runAgentTool('run_check', { check: 'typecheck' })} className="px-2 py-1 rounded border border-[var(--border)] text-[10px] disabled:opacity-40">Typecheck</button>
+              <button type="button" disabled={toolBusy || isRunning || !currentProjectPath || permissionMode === 'Plan'} onClick={() => runAgentTool('run_check', { check: 'build' })} className="px-2 py-1 rounded border border-[var(--border)] text-[10px] disabled:opacity-40">Build</button>
+            </div>
+            {!currentProjectPath && <div className="text-[10px] text-[var(--warning)]">Open a project to enable tools.</div>}
+            {steps.length > 0 && <button type="button" disabled={toolBusy || isRunning || !currentProjectPath || permissionMode !== 'Auto'} onClick={handleExecuteMission} className="w-full px-2.5 py-2 rounded bg-[var(--accent)] text-[var(--accent-contrast)] text-[11px] font-semibold disabled:opacity-40">{isRunning ? 'Agent running...' : 'Execute plan with 3B (Auto)'}</button>}
+            {executionLog.length > 0 && <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words p-2 rounded bg-[var(--bg)] border border-[var(--border)] text-[10px] text-[var(--muted)]">{executionLog.join('\n')}</pre>}
+            {toolOutput && <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words p-2 rounded bg-[var(--bg)] border border-[var(--border)] text-[10px] text-[var(--text)]">{toolOutput}</pre>}
+          </div>
+
+          {/* Step List / Plan Checklist (UI-14) */}
+          <div className="space-y-2">
+            <div className="text-[11px] font-semibold text-[var(--muted)] uppercase tracking-wider px-1">
+              Plan Checklist
+            </div>
+
+            <div className="space-y-1.5">
+              {steps.map((st, idx) => {
+                const isActive = idx === activeStepIndex;
+                const isCompleted = st.status === 'completed';
+
+                return (
+                  <div
+                    key={st.id}
+                    onClick={() => setActiveStepIndex(idx)}
+                    className={`p-2.5 rounded-[8px] border text-[12px] cursor-pointer transition-all ${
+                      isActive
+                        ? 'border-[var(--accent)] bg-[var(--surface-2)] shadow-xs'
+                        : isCompleted
+                        ? 'border-[var(--border)] bg-[var(--surface)] opacity-85'
+                        : 'border-[var(--border)] bg-[var(--surface)] opacity-60'
+                    }`}
+                  >
+                    <div className="flex items-start gap-2">
+                      <div className="mt-0.5">
+                        {isCompleted ? (
+                          <CheckCircle2 className="w-4 h-4 text-[var(--success)]" />
+                        ) : st.status === 'running' ? (
+                          <Clock className="w-4 h-4 text-[var(--warning)] animate-spin" />
+                        ) : (
+                          <div className="w-4 h-4 rounded-full border border-[var(--muted)] flex items-center justify-center text-[10px] text-[var(--muted)] font-mono">
+                            {st.stepNumber}
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <div
+                          className={`font-semibold text-[11px] leading-tight truncate ${
+                            isCompleted ? 'text-[var(--text)] line-through' : 'text-[var(--text)]'
+                          }`}
+                        >
+                          {st.title}
+                        </div>
+                        <p className="text-[10px] text-[var(--muted)] mt-0.5 line-clamp-1">
+                          {st.description}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+
+        {/* Security Sandbox Footer (UI-14 & Functional Spec) */}
+        <div className="p-3 border-t border-[var(--border)] bg-[var(--surface-2)] text-[11px] text-[var(--muted)] flex items-center gap-2 flex-shrink-0">
+          <Shield className="w-4 h-4 text-[var(--accent)] flex-shrink-0" />
+          <div className="leading-tight">
+            <div className="font-semibold text-[var(--text)]">Restricted agent tools</div>
+            <div className="text-[10px]">Project-scoped inspection, bounded text edits and fixed checks. Writes require a recovery checkpoint; arbitrary shell execution is disabled. Checks may execute project test/config code, so use Auto only on trusted projects.</div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  );
+};

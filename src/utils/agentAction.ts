@@ -1,0 +1,40 @@
+export type AgentActionTool = 'list_files' | 'read_file' | 'search_text' | 'write_file' | 'run_check';
+export type ParsedAgentAction =
+  | { done: true; summary: string }
+  | { done: false; tool: AgentActionTool; reason: string; input: Record<string, string> };
+
+const ALLOWED_TOOLS = new Set<AgentActionTool>(['list_files', 'read_file', 'search_text', 'write_file', 'run_check']);
+
+/** Parse one bounded action from a small model; server-side tools revalidate every argument. */
+export function parseAgentActionResponse(rawResponse: string): ParsedAgentAction {
+  const raw = String(rawResponse || '').trim();
+  if (!raw) throw new Error('The model returned an empty agent action.');
+  if (raw.length > 24_000) throw new Error('The model action exceeded the 24 KB safety limit.');
+  const jsonText = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '').trim();
+  let parsed: any;
+  try { parsed = JSON.parse(jsonText); }
+  catch { throw new Error('The model did not return valid action JSON. No tool was executed.'); }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('The model action must be a JSON object.');
+  if (parsed.done === true) return { done: true, summary: typeof parsed.summary === 'string' ? parsed.summary.trim().slice(0, 1000) : 'The agent reported that the task is complete.' };
+  if (typeof parsed.tool !== 'string' || !ALLOWED_TOOLS.has(parsed.tool)) throw new Error('The model requested a tool that is not in TagAI’s allowlist.');
+  const input: Record<string, string> = {};
+  if (parsed.input && typeof parsed.input === 'object' && !Array.isArray(parsed.input)) {
+    for (const [key, value] of Object.entries(parsed.input)) {
+      if (typeof value !== 'string') throw new Error(`Tool input ${key} must be text.`);
+      input[key] = value;
+    }
+  }
+  if (parsed.tool === 'read_file' && (!input.path || input.path.length > 500)) throw new Error('read_file requires a valid relative path.');
+  if (parsed.tool === 'search_text' && (!input.query || input.query.length > 300)) throw new Error('search_text requires a query of at most 300 characters.');
+  if (parsed.tool === 'write_file') {
+    if (!input.path || input.path.length > 500 || typeof input.content !== 'string') throw new Error('write_file requires a relative path and string content.');
+    if (new TextEncoder().encode(input.content).byteLength > 512 * 1024) throw new Error('The requested file content exceeds 512 KB.');
+  }
+  if (parsed.tool === 'run_check' && !['typecheck', 'lint', 'test', 'build'].includes(input.check || '')) throw new Error('run_check only supports typecheck, lint, test, or build.');
+  return {
+    done: false,
+    tool: parsed.tool,
+    reason: typeof parsed.reason === 'string' ? parsed.reason.trim().slice(0, 500) : '',
+    input,
+  };
+}

@@ -1,0 +1,157 @@
+import fs from 'fs';
+import path from 'path';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
+import { assertWriteRoot, hasDeniedPathParts, resolveProjectTarget } from './paths.ts';
+import { writeProjectFilesTransaction } from './projectFiles.ts';
+
+const execFileAsync = promisify(execFile);
+
+export type AgentPermissionMode = 'Ask' | 'Plan' | 'Auto';
+export type AgentToolName = 'list_files' | 'read_file' | 'search_text' | 'write_file' | 'run_check';
+export interface AgentToolRequest {
+  projectPath: string;
+  mode: AgentPermissionMode;
+  approved?: boolean;
+  tool: AgentToolName;
+  input?: Record<string, unknown>;
+  signal?: AbortSignal;
+}
+
+const MAX_READ_BYTES = 256 * 1024;
+const MAX_SEARCH_FILES = 250;
+const MAX_SEARCH_RESULTS = 80;
+const SKIP_DIRS = new Set(['node_modules', '.git', '.next', 'dist', 'build', 'coverage', '.tagai', '.ssh', '.aws', '.azure', '.gnupg', '.kube', '.docker']);
+const ALLOWED_CHECKS = new Set(['typecheck', 'lint', 'test', 'build']);
+const TEXT_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.json', '.md', '.css', '.html', '.py', '.yml', '.yaml', '.toml', '.txt', '.sh', '.ps1', '.bat', '.example']);
+
+function requirePermission(mode: AgentPermissionMode, approved: boolean): void {
+  if (!['Ask', 'Plan', 'Auto'].includes(mode)) throw new Error('Unknown agent permission mode.');
+  if (mode === 'Plan') throw new Error('Plan mode cannot execute tools.');
+  if (mode === 'Ask' && !approved) throw new Error('This tool requires explicit user approval in Ask mode.');
+}
+
+function getProjectRoot(projectPath: string): string {
+  const root = assertWriteRoot(projectPath);
+  if ('status' in root) throw new Error(root.error);
+  return root.absolute;
+}
+
+function walkFiles(root: string, maxFiles = MAX_SEARCH_FILES): string[] {
+  const output: string[] = [];
+  const visit = (dir: string) => {
+    if (output.length >= maxFiles) return;
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (output.length >= maxFiles) break;
+      if (entry.isSymbolicLink()) continue;
+      if (entry.isDirectory()) {
+        if (!SKIP_DIRS.has(entry.name.toLowerCase())) visit(path.join(dir, entry.name));
+      } else if (entry.isFile()) {
+        const absolute = path.join(dir, entry.name);
+        if (hasDeniedPathParts(absolute)) continue;
+        output.push(path.relative(root, absolute).split(path.sep).join('/'));
+      }
+    }
+  };
+  visit(root);
+  return output;
+}
+
+export async function executeAgentTool(request: AgentToolRequest): Promise<Record<string, unknown>> {
+  if (!request || typeof request.projectPath !== 'string' || !request.projectPath.trim()) throw new Error('A selected project path is required.');
+  requirePermission(request.mode, request.approved === true);
+  const root = getProjectRoot(request.projectPath);
+  const input = request.input || {};
+
+  if (request.tool === 'list_files') {
+    const files = walkFiles(root, 500);
+    return { tool: request.tool, success: true, files, truncated: files.length >= 500 };
+  }
+
+  if (request.tool === 'read_file') {
+    const relativePath = String(input.path || '');
+    if (relativePath.split(/[\\/]+/).some((segment) => SKIP_DIRS.has(segment.toLowerCase()))) throw new Error('Agent reads are blocked inside dependencies, version control, build output, and internal metadata directories.');
+    const target = resolveProjectTarget(root, relativePath, { allowMissing: false });
+    if ('status' in target) throw new Error(target.error);
+    const stat = fs.lstatSync(target.absolute);
+    if (!TEXT_EXTENSIONS.has(path.extname(relativePath).toLowerCase())) throw new Error('The agent can read text/source files only.');
+    if (!stat.isFile() || stat.size > MAX_READ_BYTES) throw new Error(`Only regular files up to ${MAX_READ_BYTES} bytes can be read by the agent tool.`);
+    const lines = fs.readFileSync(target.absolute, 'utf8').split(/\r?\n/);
+    const startLine = Math.max(1, Math.min(lines.length || 1, Number.parseInt(String(input.startLine || '1'), 10) || 1));
+    const lineCount = Math.max(1, Math.min(120, Number.parseInt(String(input.lineCount || '80'), 10) || 80));
+    const content = lines.slice(startLine - 1, startLine - 1 + lineCount).join('\n');
+    return { tool: request.tool, success: true, path: relativePath, startLine, endLine: Math.min(lines.length, startLine + lineCount - 1), totalLines: lines.length, nextStartLine: startLine + lineCount <= lines.length ? startLine + lineCount : null, content };
+  }
+
+  if (request.tool === 'search_text') {
+    const query = String(input.query || '').trim();
+    if (!query || query.length > 300) throw new Error('Search query must contain 1–300 characters.');
+    const files = walkFiles(root);
+    const matches: Array<{ path: string; line: number; text: string }> = [];
+    for (const relativePath of files) {
+      if (matches.length >= MAX_SEARCH_RESULTS) break;
+      const ext = path.extname(relativePath).toLowerCase();
+      if (!TEXT_EXTENSIONS.has(ext)) continue;
+      const target = resolveProjectTarget(root, relativePath, { allowMissing: false });
+      if ('status' in target) continue;
+      const stat = fs.statSync(target.absolute);
+      if (stat.size > MAX_READ_BYTES) continue;
+      const lines = fs.readFileSync(target.absolute, 'utf8').split(/\r?\n/);
+      lines.forEach((line, index) => {
+        if (matches.length < MAX_SEARCH_RESULTS && line.toLowerCase().includes(query.toLowerCase())) {
+          matches.push({ path: relativePath, line: index + 1, text: line.slice(0, 500) });
+        }
+      });
+    }
+    return { tool: request.tool, success: true, matches, truncated: matches.length >= MAX_SEARCH_RESULTS || files.length >= MAX_SEARCH_FILES };
+  }
+
+  if (request.tool === 'write_file') {
+    const relativePath = String(input.path || '');
+    const content = input.content;
+    const pathSegments = relativePath.split(/[\\/]+/).filter(Boolean).map((segment) => segment.toLowerCase());
+    if (pathSegments.some((segment) => SKIP_DIRS.has(segment))) throw new Error('Agent writes are blocked inside dependencies, version control, build output, and internal metadata directories.');
+    if (!TEXT_EXTENSIONS.has(path.extname(relativePath).toLowerCase())) throw new Error('The agent can write text/source files only.');
+    if (typeof content !== 'string') throw new Error('write_file requires string content.');
+    if (Buffer.byteLength(content, 'utf8') > 512 * 1024) throw new Error('Agent file writes are limited to 512 KB per file.');
+    const result = writeProjectFilesTransaction(root, [{ relativePath, content }]);
+    return { tool: request.tool, success: true, path: relativePath, writtenCount: result.writtenCount, cleanupWarnings: result.cleanupWarnings };
+  }
+
+  if (request.tool === 'run_check') {
+    const check = String(input.check || '').toLowerCase();
+    if (!ALLOWED_CHECKS.has(check)) throw new Error('Only typecheck, lint, test, and build checks are available. Arbitrary commands are disabled.');
+    const packageGuard = resolveProjectTarget(root, 'package.json', { allowMissing: false });
+    if ('status' in packageGuard) throw new Error('The selected project has no safe package.json.');
+    if (!fs.lstatSync(packageGuard.absolute).isFile()) throw new Error('The project package.json must be a regular file.');
+    const pkg = JSON.parse(fs.readFileSync(packageGuard.absolute, 'utf8'));
+    const scriptNames: Record<string, string> = { typecheck: 'typecheck', lint: 'lint', test: 'test', build: 'build' };
+    if (!pkg?.scripts || typeof pkg.scripts[scriptNames[check]] !== 'string') throw new Error(`The project does not define an npm ${check} script.`);
+    // Do not invoke npm run: package scripts can contain arbitrary shell commands.
+    // Call the known local tool entrypoints directly instead.
+    const nodeModules = path.join(root, 'node_modules');
+    const entrypoints: Record<string, { file: string; args: string[] }> = {
+      typecheck: { file: path.join(nodeModules, 'typescript', 'bin', 'tsc'), args: ['--noEmit'] },
+      lint: { file: path.join(nodeModules, 'eslint', 'bin', 'eslint.js'), args: ['.'] },
+      test: { file: path.join(nodeModules, 'tsx', 'dist', 'cli.mjs'), args: ['--test', ...walkFiles(root, 1000).filter((relative) => relative.endsWith('.test.ts') && (relative.startsWith('src/utils/') || relative.startsWith('server/'))).map((relative) => path.join(root, relative))] },
+      build: { file: path.join(nodeModules, 'vite', 'bin', 'vite.js'), args: ['build'] },
+    };
+    const entry = entrypoints[check];
+    if (!entry) throw new Error('Unsupported verification command.');
+    const relativeEntry = path.relative(root, entry.file);
+    const entryGuard = resolveProjectTarget(root, relativeEntry, { allowMissing: false });
+    if ('status' in entryGuard || !fs.lstatSync(entryGuard.absolute).isFile()) throw new Error(`The local ${check} tool is not installed as a regular project file. Install dependencies before running checks.`);
+    try {
+      const result = await execFileAsync(process.execPath, [entryGuard.absolute, ...entry.args], {
+        cwd: root, timeout: 180_000, maxBuffer: 4 * 1024 * 1024, windowsHide: true,
+        env: { ...process.env, CI: '1', FORCE_COLOR: '0' },
+        signal: request.signal,
+      });
+      return { tool: request.tool, success: true, check, exitCode: 0, stdout: String(result.stdout || '').slice(-40_000), stderr: String(result.stderr || '').slice(-20_000) };
+    } catch (error: any) {
+      return { tool: request.tool, success: false, check, exitCode: typeof error?.code === 'number' ? error.code : null, timedOut: error?.killed === true || error?.signal === 'SIGTERM', stdout: String(error?.stdout || '').slice(-40_000), stderr: String(error?.stderr || error?.message || '').slice(-20_000) };
+    }
+  }
+
+  throw new Error('Unsupported agent tool.');
+}

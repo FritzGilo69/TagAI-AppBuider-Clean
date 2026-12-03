@@ -1,0 +1,7 @@
+dist/
+node_modules/
+.tagai_storage/
+scratch/
+package-lock.json
+bun.lock
+public/

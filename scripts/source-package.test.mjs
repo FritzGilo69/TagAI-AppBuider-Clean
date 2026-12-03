@@ -1,0 +1,19 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+test('source packager explicitly includes .env.example and excludes real secrets/dependencies', () => {
+  const script = fs.readFileSync(path.join(root, 'scripts/Package-Source.ps1'), 'utf8');
+  assert.match(script, /Get-ChildItem[^\n]*-File -Recurse -Force/);
+  assert.match(script, /\$item\.Name -ne '\.env\.example'/);
+  assert.match(script, /Required \.env\.example is missing/);
+  assert.match(script, /Archive validation failed: \.env\.example is missing/);
+  assert.match(script, /Archive validation failed: a private \.env file was included/);
+  for (const excluded of ['node_modules', '.git', '.tagai-npm-cache', 'dist', 'build']) {
+    assert.ok(script.includes(`'${excluded}'`), `missing exclusion for ${excluded}`);
+  }
+});

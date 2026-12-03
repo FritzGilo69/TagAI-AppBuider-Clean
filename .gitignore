@@ -1,0 +1,21 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+.tagai_storage/
+.aistudio/
+scratch/
+.vite/
+*.tsbuildinfo
+
+# Build artifacts
+TagAI-Windows/
+*.exe
+*.node
+
+.tagai-npm-cache/
+TagAI-npm-offline-cache.zip

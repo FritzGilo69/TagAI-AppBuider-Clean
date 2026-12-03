@@ -1,0 +1,17 @@
+{
+  "name": "TagAI AppBuilder",
+  "description": "A local-first AI-assisted application development workspace with local model support, optional free-tier gateways, and local ComfyUI video and ComfyUI/InvokeAI/SD.Next image generation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "LOCAL_AI_WORKSPACE",
+    "OPENAI_COMPATIBLE_GATEWAYS",
+    "PROJECT_FILE_WORKSPACE",
+    "MODEL_ROUTING",
+    "LOCAL_AI_VIDEO_GENERATION",
+    "LOCAL_AI_IMAGE_GENERATION",
+    "IMAGE_ENGINE_COMFYUI",
+    "IMAGE_ENGINE_INVOKEAI",
+    "IMAGE_ENGINE_SDNEXT"
+  ],
+  "version": "1.27.0"
+}

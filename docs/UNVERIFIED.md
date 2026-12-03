@@ -1,0 +1,20 @@
+# Unverified Facts and Assumptions
+
+Per Stage 1 rules, any API limits, exact provider rate bounds, or unverified environment constraints are documented here and disabled by default until verified.
+
+| Provider / Feature | Assumption / Fact | Status | Action Taken in TagAI |
+| :--- | :--- | :--- | :--- |
+| OpenCode Zen | Base URL: `https://opencode.ai/zen/v1` and free model availability | Unverified | Disabled by default in provider catalog; marked for user key configuration |
+| Cerebras Free Tier | 30 requests/min, free tier models | Unverified | Free-tier detection rule defaults to unknown until live health probe succeeds |
+| Groq Rate Limits | Varies per model (e.g. 30 RPM / 14,400 RPD for llama-3.1-8b-instant) | Unverified | Reads `x-ratelimit-*` headers when present, otherwise relies on conservative local counter |
+| Cloudflare Workers AI | 10,000 neurons/day free tier | Unverified | Flagged as unverified; requires Cloudflare Account ID & API Token |
+| Google Drive / OneDrive Sync | OAuth scopes and client-side web redirect compatibility in iframe | Unverified | Cloud sync chip hidden until Stage 15 |
+| Windows 11 `nvidia-smi` JSON output | VRAM reporting variations across driver updates | Unverified | Server parser handles both CSV and XML/JSON outputs with graceful fallback |
+
+
+## v1.5.0 implementation status
+
+- Cloud storage integrations (Google Drive, OneDrive, Gmail, TagAI Cloud) are not implemented. The UI must not describe local metadata snapshots as backups. Cloud API endpoints now return HTTP 501 for upload/import and explicitly state that no file transfer occurred.
+- Local project inventory is not a cloud backup. Real sync requires provider OAuth, byte transfer, authenticated storage, SHA-256 verification, and restore tests.
+- FreeLLM adapter calls now have a bounded 120-second timeout. The current chat adapter still buffers SSE into the existing workspace JSON response; token-by-token UI streaming is not implemented.
+- Symlink traversal outside an opened project is rejected by the write-root guard.

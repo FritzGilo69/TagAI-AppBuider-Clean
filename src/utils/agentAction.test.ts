@@ -1,0 +1,21 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { parseAgentActionResponse } from './agentAction.ts';
+
+test('agent action parser accepts bounded file reads and completion', () => {
+  assert.deepEqual(parseAgentActionResponse('{"tool":"read_file","reason":"Inspect entry","input":{"path":"src/main.tsx"}}'), {
+    done: false, tool: 'read_file', reason: 'Inspect entry', input: { path: 'src/main.tsx' },
+  });
+  assert.deepEqual(parseAgentActionResponse('{"done":true,"summary":"Verified"}'), { done: true, summary: 'Verified' });
+});
+
+test('agent action parser rejects arbitrary tools, malformed JSON, and unsafe write sizes', () => {
+  assert.throws(() => parseAgentActionResponse('{"tool":"shell","input":{"command":"rm -rf ."}}'), /not in TagAI/);
+  assert.throws(() => parseAgentActionResponse('not json'), /valid action JSON/);
+  assert.throws(() => parseAgentActionResponse('{\"tool\":\"write_file\",\"input\":{\"path\":\"\",\"content\":\"x\"}}'), /relative path/);
+  assert.throws(() => parseAgentActionResponse('x'.repeat(24_001)), /24 KB safety limit/);
+});
+
+test('agent action parser validates verification command allowlist', () => {
+  assert.throws(() => parseAgentActionResponse('{"tool":"run_check","input":{"check":"install"}}'), /only supports/);
+});

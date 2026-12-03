@@ -1,0 +1,142 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { executeAgentTool } from './agentTools.ts';
+import { registerWriteRoot } from './paths.ts';
+
+function makeProject(): string {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tagai-agent-tools-'));
+  fs.writeFileSync(path.join(root, 'README.md'), 'hello agent\n');
+  fs.mkdirSync(path.join(root, 'src'));
+  fs.writeFileSync(path.join(root, 'src', 'app.ts'), 'export const answer = 42;\n');
+  const registered = registerWriteRoot(root);
+  if ('status' in registered) throw new Error(registered.error);
+  return root;
+}
+
+test('Plan permission mode cannot execute even read-only agent tools', async () => {
+  const root = makeProject();
+  try {
+    await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Plan', tool: 'list_files' }), /Plan mode cannot execute/);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('Ask mode requires explicit approval', async () => {
+  const root = makeProject();
+  try {
+    await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Ask', tool: 'list_files' }), /explicit user approval/);
+    const result = await executeAgentTool({ projectPath: root, mode: 'Ask', approved: true, tool: 'list_files' });
+    assert.equal(result.success, true);
+    assert.ok((result.files as string[]).includes('src/app.ts'));
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('Auto mode can inspect and read only project-contained files', async () => {
+  const root = makeProject();
+  try {
+    const result = await executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'read_file', input: { path: 'src/app.ts' } });
+    assert.match(String(result.content), /answer = 42/);
+    await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'read_file', input: { path: '../outside.txt' } }), /Path traversal/);
+    await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'read_file', input: { path: '.env' } }), /credential|sensitive|text\/source files only/i);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('Auto mode writes source files through the transactional writer', async () => {
+  const root = makeProject();
+  try {
+    const result = await executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'write_file', input: { path: 'src/new.ts', content: 'export const safe = true;\n' } });
+    assert.equal(result.success, true);
+    assert.equal(fs.readFileSync(path.join(root, 'src', 'new.ts'), 'utf8'), 'export const safe = true;\n');
+    await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'write_file', input: { path: '.env', content: 'SECRET=x' } }), /credential|sensitive|text\/source files only/i);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('run_check rejects arbitrary checks and npm scripts are never invoked', async () => {
+  const root = makeProject();
+  try {
+    fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ scripts: { test: 'echo SHOULD_NOT_RUN' } }));
+    await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'run_check', input: { check: 'postinstall' } }), /Only typecheck, lint, test, and build/);
+    await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'run_check', input: { check: 'test' } }), /local test tool is not installed/);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('search_text returns bounded project-relative matches', async () => {
+  const root = makeProject();
+  try {
+    const result = await executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'search_text', input: { query: 'answer' } });
+    assert.equal(result.success, true);
+    assert.equal((result.matches as Array<{ path: string }>)[0].path, 'src/app.ts');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('agent file tools reject symlink escapes', async () => {
+  const root = makeProject();
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'tagai-agent-outside-'));
+  try {
+    fs.writeFileSync(path.join(outside, 'secret.txt'), 'not for the agent');
+    fs.symlinkSync(outside, path.join(root, 'linked'), 'dir');
+    await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'read_file', input: { path: 'linked/secret.txt' } }), /Symbolic links|outside/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test('file inventory never reveals credential filenames or protected folders', async () => {
+  const root = makeProject();
+  try {
+    fs.writeFileSync(path.join(root, '.env'), 'TOKEN=secret');
+    fs.mkdirSync(path.join(root, '.ssh'));
+    fs.writeFileSync(path.join(root, '.ssh', 'id_ed25519'), 'private');
+    const result = await executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'list_files' });
+    const files = result.files as string[];
+    assert.equal(files.some((file) => file.includes('.env')), false);
+    assert.equal(files.some((file) => file.includes('.ssh')), false);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('run_check rejects a symlinked package manifest', async () => {
+  const root = makeProject();
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'tagai-agent-manifest-'));
+  try {
+    fs.writeFileSync(path.join(outside, 'package.json'), JSON.stringify({ scripts: { test: 'echo unsafe' } }));
+    fs.symlinkSync(path.join(outside, 'package.json'), path.join(root, 'package.json'));
+    await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'run_check', input: { check: 'test' } }), /safe package.json/);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test('agent writes cannot alter dependencies or create binary assets', async () => {
+  const root = makeProject();
+  try {
+    await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'write_file', input: { path: 'node_modules/tsx/evil.js', content: 'process.exit(1)' } }), /blocked inside dependencies/);
+    await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'write_file', input: { path: 'public/image.png', content: 'not binary' } }), /text\/source files only/);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('agent cannot read dependency or internal metadata directories', async () => {
+  const root = makeProject();
+  try {
+    fs.mkdirSync(path.join(root, 'node_modules', 'pkg'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'node_modules', 'pkg', 'index.js'), 'dependency source');
+    await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'read_file', input: { path: 'node_modules/pkg/index.js' } }), /blocked inside dependencies/);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('read_file supports bounded line windows for small-model context management', async () => {
+  const root = makeProject();
+  try {
+    const longFile = Array.from({ length: 150 }, (_, index) => `line-${index + 1}`).join('\n');
+    fs.writeFileSync(path.join(root, 'src', 'large.ts'), longFile);
+    const result = await executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'read_file', input: { path: 'src/large.ts', startLine: '41', lineCount: '20' } });
+    assert.equal(result.startLine, 41);
+    assert.equal(result.endLine, 60);
+    assert.equal(result.nextStartLine, 61);
+    assert.match(String(result.content), /^line-41/);
+    assert.match(String(result.content), /line-60$/);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});

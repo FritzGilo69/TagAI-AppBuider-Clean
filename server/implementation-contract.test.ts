@@ -1,0 +1,213 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { test } from 'node:test';
+
+const serverSource = fs.readFileSync(path.join(process.cwd(), 'server.ts'), 'utf8');
+
+function sliceBetween(source: string, start: string, end: string): string {
+  const startIndex = source.indexOf(start);
+  assert.notEqual(startIndex, -1, `Missing source marker: ${start}`);
+  const endIndex = source.indexOf(end, startIndex + start.length);
+  assert.notEqual(endIndex, -1, `Missing source marker: ${end}`);
+  return source.slice(startIndex, endIndex);
+}
+
+test('write-file and run-script endpoints use canonical project-target checks', () => {
+  const writeRoute = sliceBetween(serverSource, "app.post('/api/fs/write-file'", "// Open project folder");
+  const runRoute = sliceBetween(serverSource, "app.post('/api/fs/run-script'", "app.get('/api/conversations/state'");
+  assert.match(writeRoute, /resolveProjectTarget\(resolvedProject, safeRel/);
+  assert.match(writeRoute, /fs\.renameSync\(tempPath, finalGuard\.absolute\)/);
+  assert.match(runRoute, /resolveProjectTarget\(resolvedPath, cleanScript/);
+  assert.match(runRoute, /fs\.lstatSync\(resolvedScript\)\.isFile\(\)/);
+});
+
+test('generated multi-file edits use one rollback-capable write transaction', () => {
+  const batchRoute = sliceBetween(serverSource, "app.post('/api/fs/write-files'", "// Write / update a project file directly");
+  const appContext = fs.readFileSync(path.join(process.cwd(), 'src/context/AppContext.tsx'), 'utf8');
+  const writeBlock = sliceBetween(appContext, '// Commit all model-generated files as one disk transaction.', '// Update in-memory project files');
+  assert.match(batchRoute, /writeProjectFilesTransaction\(guard\.absolute, entries\)/);
+  assert.match(batchRoute, /transactional:\s*true/);
+  assert.match(batchRoute, /filesWritten:\s*transaction\.writtenCount/);
+  assert.match(batchRoute, /ProjectFileTransactionError/);
+  assert.match(writeBlock, /fetchWithChatSignal\('\/api\/fs\/write-files'/);
+  assert.match(writeBlock, /writeResult\?\.transactional !== true/);
+  assert.match(writeBlock, /writeResult\?\.filesWritten !== modifiedScripts\.length/);
+  assert.match(writeBlock, /writeResult\?\.previewWarnings/);
+  assert.match(writeBlock, /Preview refresh warning/);
+  assert.doesNotMatch(writeBlock, /fetchWithChatSignal\('\/api\/fs\/write-file'/);
+  assert.doesNotMatch(writeBlock, /catch\s*\{\s*\/\* ignore \*\//);
+  assert.match(appContext, /checkResp\.ok && checkResult\?\.ok === true/);
+  assert.match(appContext, /!validationResponse\.ok \|\| validationResult\?\.ok !== true/);
+});
+
+test('transactional multi-file writes refresh active preview staging and expose sync failures', () => {
+  const batchRoute = sliceBetween(serverSource, "app.post('/api/fs/write-files'", "// Write / update a project file directly");
+  assert.match(batchRoute, /for \(const session of previewSessions\.values\(\)\)/);
+  assert.match(batchRoute, /session\.projectPath !== guard\.absolute/);
+  assert.match(batchRoute, /resolveProjectTarget\(session\.stagingPath, entry\.relativePath/);
+  assert.match(batchRoute, /tagai-preview-sync-/);
+  assert.match(batchRoute, /previewSyncWarnings\.push/);
+  assert.match(batchRoute, /previewSynced: previewSyncWarnings\.length === 0/);
+  assert.match(batchRoute, /const sessionWarnings: string\[\] = \[\]/);
+  assert.match(batchRoute, /if \(sessionWarnings\.length === 0\)/);
+  assert.match(batchRoute, /warnings: transaction\.cleanupWarnings/);
+  assert.match(batchRoute, /previewWarnings: previewSyncWarnings/);
+});
+
+test('project update never reports preview readiness from malformed or failed diagnostics', () => {
+  const appContext = fs.readFileSync(path.join(process.cwd(), 'src/context/AppContext.tsx'), 'utf8');
+  const diagnosticBlock = sliceBetween(appContext, 'let previewVerificationNote =', 'if (previewVerificationNote)');
+  assert.match(diagnosticBlock, /diagResp\.ok/);
+  assert.match(diagnosticBlock, /typeof diagData\?\.ok === 'boolean'/);
+  assert.match(diagnosticBlock, /Array\.isArray\(diagData\?\.issues\)/);
+  assert.match(diagnosticBlock, /preview readiness is unknown/);
+  assert.match(diagnosticBlock, /diagnosticError\?\.name === 'AbortError'/);
+  assert.doesNotMatch(diagnosticBlock, /catch\s*\{\s*\/\* ignore diagnostic network errors \*\//);
+});
+
+test('project save stages writes and has rollback handling', () => {
+  const saveRoute = sliceBetween(serverSource, "app.post('/api/projects/save'", "app.get('/api/projects/list'");
+  const transactionSource = fs.readFileSync(path.join(process.cwd(), 'server/projectFiles.ts'), 'utf8');
+  assert.match(saveRoute, /writeProjectFilesTransaction\(projectFolder, writeEntries\)/);
+  assert.match(saveRoute, /registryUpdated/);
+  assert.match(saveRoute, /No cloud synchronization was performed/);
+  assert.match(transactionSource, /tagai-stage-/);
+  assert.match(transactionSource, /tagai-backup-/);
+  assert.match(transactionSource, /Rollback failed/);
+  assert.match(transactionSource, /resolveProjectTarget/);
+});
+
+test('preview staging rejects symlinks and never repairs the real source before copying', () => {
+  const stageFunction = sliceBetween(serverSource, 'function stageGeneratedProjectForPreview', '// Auto-heal: remove duplicate/stray component files');
+  assert.doesNotMatch(stageFunction, /repairBrokenRelativeImports\(projectPath\)/);
+  assert.match(stageFunction, /lstatSync\(source\)\.isSymbolicLink\(\)/);
+});
+
+test('preview Vite filesystem access is strict and excludes process working directory', () => {
+  const config = sliceBetween(serverSource, 'server: {\n            host: \'127.0.0.1\'', 'await viteServer.listen();');
+  assert.match(config, /strict:\s*true/);
+  assert.match(config, /allow:\s*\[stagingPath, resolveNodeModulesDir\(\) \|\| stagingPath\]/);
+  assert.doesNotMatch(config, /process\.cwd\(\)/);
+});
+
+test('preview static-file route resolves the final file through the project guard', () => {
+  const previewRoute = sliceBetween(serverSource, "previewApp.get('/p/:token/*'", "previewApp.post('/log'");
+  assert.match(previewRoute, /resolveProjectTarget\(projectPath, requestedFile/);
+  assert.match(previewRoute, /resolveProjectTarget\(projectPath, path\.join\(requestedFile, 'index\.html'\)/);
+});
+
+test('Ollama preflight uses shared memory estimation and does not invent a layer count', () => {
+  const router = sliceBetween(serverSource, '// Use the same estimator as the hardware UI.', '// num_gpu semantics:');
+  assert.match(router, /getOllamaModelDetails\(candidateModel, effectiveEndpoint\)/);
+  assert.match(router, /computeOffloadEstimate\(/);
+  assert.match(router, /estimateVramGb\(/);
+  assert.match(router, /Automatic cloud fallback is not implemented/);
+  assert.doesNotMatch(router, /paramBillions\s*\*\s*3\.2/);
+});
+
+test('Agent page uses a real model response and does not simulate tool completion', () => {
+  const agentPage = fs.readFileSync(path.join(process.cwd(), 'src/components/pages/AgentPage.tsx'), 'utf8');
+  assert.match(agentPage, /fetch\('\/api\/chat'/);
+  assert.match(agentPage, /parseAgentPlanResponse\(rawText\)/);
+  assert.match(agentPage, /Server-enforced tools are available/);
+  assert.match(agentPage, /fetch\('\/api\/agent\/tool'/);
+  assert.match(serverSource, /app\.post\('\/api\/agent\/tool'/);
+  assert.match(serverSource, /controller\.abort\(\)/);
+  assert.match(serverSource, /verifyProjectCheckpoint\(CHECKPOINTS_DIR, projectPath, projectId, checkpointId\)/);
+  assert.match(agentPage, /permissionMode === 'Plan'/);
+  assert.doesNotMatch(agentPage, /handleApproveStep|setTimeout\(/);
+  assert.match(agentPage, /action\.tool === 'run_check' && result\.success === true/);
+  assert.match(agentPage, /checkpointId/);
+  assert.match(agentPage, /restoreResponse/);
+  assert.match(agentPage, /Execute plan with 3B \(Auto\)/);
+  assert.match(agentPage, /parseAgentActionResponse\(raw\)/);
+});
+
+
+test('checkpoint routes use disk snapshots for create, restore and physical fork', () => {
+  assert.match(serverSource, /app\.post\('\/api\/projects\/checkpoints'/);
+  assert.match(serverSource, /createDiskCheckpoint\(CHECKPOINTS_DIR/);
+  assert.match(serverSource, /restoreDiskCheckpoint\(CHECKPOINTS_DIR/);
+  assert.match(serverSource, /forkDiskCheckpoint\(CHECKPOINTS_DIR/);
+  assert.match(serverSource, /registerWriteRoot\(fork\.savedPath\)/);
+});
+
+test('cloud sync UI and runtime do not claim remote success or send phantom uploads', () => {
+  const appContext = fs.readFileSync(path.join(process.cwd(), 'src/context/AppContext.tsx'), 'utf8');
+  const syncContext = fs.readFileSync(path.join(process.cwd(), 'src/context/SyncContext.tsx'), 'utf8');
+  const syncUi = fs.readFileSync(path.join(process.cwd(), 'src/components/sync/FilesAndSyncSection.tsx'), 'utf8');
+  assert.doesNotMatch(appContext, /fetch\(['"]\/api\/cloud\/sync/);
+  assert.doesNotMatch(syncContext, /setSyncStatus\(['"]synced['"]\)/);
+  assert.match(syncContext, /normalizeTransfersToLocalOnly/);
+  assert.match(syncUi, /Sync unavailable|Unavailable/);
+  assert.doesNotMatch(syncContext, /gilofritz@gmail\.com/i);
+});
+
+
+test('project audit endpoint verifies real files through the canonical project inventory checker', () => {
+  assert.match(serverSource, /app\.post\('\/api\/projects\/audit-files'/);
+  assert.match(serverSource, /verifyProjectInventory\(guard\.absolute, files\)/);
+  const helper = fs.readFileSync(path.join(process.cwd(), 'server/projectFiles.ts'), 'utf8');
+  assert.match(helper, /diskVerified: fileEntries\.length > 0 && filesVerified === fileEntries\.length/);
+  assert.match(helper, /resolveProjectTarget\(canonicalRoot, relativePath, \{ allowMissing: false \}\)/);
+});
+
+test('main chat route propagates browser disconnect cancellation to provider fetches', () => {
+  const chatRoute = sliceBetween(serverSource, "app.post('/api/chat'", '// 2. Windows Filesystem API');
+  assert.match(chatRoute, /res\.on\('close',[\s\S]*clientController\.abort/);
+  assert.match(chatRoute, /createDisconnectAwareFetch\(clientController\.signal\)/);
+  const streamTransport = fs.readFileSync(path.join(process.cwd(), 'server/chatStreamTransport.ts'), 'utf8');
+  assert.match(streamTransport, /AbortSignal\.any\(\[clientSignal, init\.signal\]\)/);
+  assert.match(streamTransport, /return fetch\(input, \{ \.\.\.init, signal \}\)/);
+  assert.ok((chatRoute.match(/await upstreamFetch\(/g) || []).length >= 10, 'provider calls must use the cancellation-aware fetch wrapper');
+  assert.match(chatRoute, /clientController\.signal\.aborted \|\| res\.destroyed/);
+});
+
+test('main chat streams Ollama deltas over SSE and propagates client disconnects', () => {
+  const chatRoute = sliceBetween(serverSource, "app.post('/api/chat'", '// 2. Windows Filesystem API');
+  const appContext = fs.readFileSync(path.join(process.cwd(), 'src/context/AppContext.tsx'), 'utf8');
+  assert.match(chatRoute, /createChatSseWriter\(res, clientController\.signal\)/);
+  const streamTransport = fs.readFileSync(path.join(process.cwd(), 'server/chatStreamTransport.ts'), 'utf8');
+  assert.match(streamTransport, /Content-Type', 'text\/event-stream/);
+  assert.match(streamTransport, /Cache-Control', 'no-cache, no-transform/);
+  assert.match(chatRoute, /readOllamaNdjsonStream\(\s*chatResp/);
+  assert.match(chatRoute, /sendChatEvent\('delta', \{ text: delta \}\)/);
+  assert.match(chatRoute, /sendChatEvent\('done', responsePayload\)/);
+  assert.match(chatRoute, /readOllamaNdjsonStream\(\s*chatResp/);
+  assert.doesNotMatch(chatRoute, /JSON\.parse\(line\)[\s\S]{0,300}Skip malformed JSON lines/);
+  assert.match(chatRoute, /createDisconnectAwareFetch\(clientController\.signal\)/);
+  assert.match(appContext, /resp\.headers\.get\('content-type'\).*text\/event-stream/);
+  assert.match(appContext, /readTagAiChatStream\(resp,/);
+  assert.match(appContext, /liveStreamMessageId/);
+  assert.match(appContext, /message\.id === liveStreamMessageId/);
+});
+
+test('Chat workspace delegates SSE parsing to the tested incremental stream reader', () => {
+  const appContext = fs.readFileSync(new URL('../src/context/AppContext.tsx', import.meta.url), 'utf8');
+  const streamReader = fs.readFileSync(new URL('../src/utils/chatStream.ts', import.meta.url), 'utf8');
+  assert.match(appContext, /readTagAiChatStream\(resp,/);
+  assert.match(streamReader, /eventName === 'delta'/);
+  assert.match(streamReader, /buffer\.split\(\/\\r\?\\n\\r\?\\n\//);
+  assert.match(streamReader, /buffer \+= decoder\.decode\(\);/);
+  assert.match(streamReader, /if \(buffer\.trim\(\)\) processFrame\(buffer\);/);
+});
+
+test('project repair uses the selected FreeLLM adapter and applies the validator-approved source', () => {
+  const appContext = fs.readFileSync(path.join(process.cwd(), 'src/context/AppContext.tsx'), 'utf8');
+  const repairBlock = sliceBetween(appContext, 'const requestProjectRepair = async', '// The server may have transparently selected');
+  assert.match(repairBlock, /freeLlmTarget\s*\?\s*await requestFreeLlmChat/);
+  assert.match(repairBlock, /readTagAiChatStream\(repairResp,\s*\(\)\s*=>\s*\{\}\)/);
+  assert.match(repairBlock, /repairContextFiles/);
+  assert.match(repairBlock, /applyValidatedProjectFiles\(repairScripts, checkResult\?\.repairedFiles\)/);
+  assert.match(repairBlock, /if \(requestController\.signal\.aborted\) throw repairError/);
+});
+
+test('source validation route uses the strict complete-batch validator and never reports partial success', () => {
+  const server = fs.readFileSync(path.join(process.cwd(), 'server.ts'), 'utf8');
+  const route = sliceBetween(server, "app.post('/api/fs/validate-source'", "// Atomically write a related set");
+  assert.match(route, /validateSourceValidationBatch\(files\)/);
+  assert.match(route, /if \(!batch\.ok\) return res\.status\(batch\.status\)\.json\(batch\)/);
+  assert.match(route, /results\.length !== candidates\.length/);
+  assert.match(route, /ok: invalid\.length === 0 && results\.length === candidates\.length/);
+});
