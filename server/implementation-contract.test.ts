@@ -146,7 +146,10 @@ test('Agent page uses a real model response and does not simulate tool completio
   assert.match(agentPage, /Automated checks were not run/);
   assert.match(agentPage, /checkpointId/);
   assert.match(agentPage, /restoreResponse/);
-  assert.match(agentPage, /Execute plan with 3B \(Auto\)/);
+  assert.match(agentPage, /Execute plan with selected model \(Auto\)/);
+  assert.match(agentPage, /aria-label="Agent model"/);
+  assert.match(agentPage, /selectedAgentModelId/);
+  assert.match(agentPage, /list_skills, read_skill/);
   assert.match(agentPage, /parseAgentActionResponse\(raw\)/);
 });
 
