@@ -55,7 +55,7 @@ On Windows, run `npm run package:source` from the project root. The packager exp
 
 ## Important feature status
 
-Cloud backup providers are not yet connected. TagAI keeps project files locally and does not claim that cloud upload, Gmail import, OneDrive import, or conflict resolution has completed. FreeLLM SSE responses are currently buffered before display; token-by-token UI streaming is not yet available. The Agent page includes a bounded local-3B Auto execution loop with project-scoped tools, checkpoint-before-write, post-write verification, and rollback attempts. It does not expose arbitrary shell commands or package installation. Live 3B reliability still needs to be tested on the target machine.
+Cloud backup providers are not yet connected. TagAI keeps project files locally and does not claim that cloud upload, Gmail import, OneDrive import, or conflict resolution has completed. FreeLLM SSE responses are currently buffered before display; token-by-token UI streaming is not yet available. The Agent page supports planning and bounded tool-driven execution with a selectable configured text model (local or connected provider), project-scoped tools, checkpoint-before-write, post-write inspection, and rollback attempts. Reusable project skills can guide workflows through `.tagai/skills/`. It does not expose arbitrary shell commands or package installation. Automated test/build execution remains disabled until an OS-level sandbox is implemented and verified. Live provider/model performance still needs target-machine testing.
 
 ## Dependency installation and offline transfer
 
