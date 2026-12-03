@@ -134,7 +134,7 @@ function copyRegularFileNoFollow(source: string, destination: string, budget: Co
   const input = fs.openSync(source, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
   try {
     if (expectedDevice !== undefined && fs.fstatSync(input).dev !== expectedDevice) return;
-    copyOpenedRegularFile(input, destination, budget);
+    copyOpenedRegularFile(input, destination, budget, expectedMountId);
   } finally { fs.closeSync(input); }
 }
 function openRegularFileUnderRoot(rootFd: number, relativePath: string, rootDevice: number, rootMountId: number): number | null {
@@ -282,13 +282,14 @@ export function copyIsolatedDependencies(sourceRoot: string, destinationRoot: st
 
   const directoryFlags = fs.constants.O_RDONLY | (fs.constants.O_DIRECTORY || 0) | (fs.constants.O_NOFOLLOW || 0);
   const rootFd = fs.openSync(sourceRoot, directoryFlags);
-  const rootStat = fs.fstatSync(rootFd);
-  if (!rootStat.isDirectory()) { fs.closeSync(rootFd); throw new Error('The project dependency directory must be a regular directory.'); }
-  const rootDevice = rootStat.dev;
-  const rootMountId = getLinuxMountId(rootFd);
-  const anchoredRoot = fs.realpathSync.native(`/proc/self/fd/${rootFd}`);
-  root = anchoredRoot;
-  const visit = (directoryFd: number, destinationDir: string) => {
+  try {
+    const rootStat = fs.fstatSync(rootFd);
+    if (!rootStat.isDirectory()) throw new Error('The project dependency directory must be a regular directory.');
+    const rootDevice = rootStat.dev;
+    const rootMountId = getLinuxMountId(rootFd);
+    const anchoredRoot = fs.realpathSync.native(`/proc/self/fd/${rootFd}`);
+    root = anchoredRoot;
+    const visit = (directoryFd: number, destinationDir: string) => {
     const anchored = `/proc/self/fd/${directoryFd}`;
     fs.mkdirSync(destinationDir, { recursive: false, mode: 0o700 });
     for (const entry of fs.readdirSync(anchored, { withFileTypes: true })) {
@@ -319,8 +320,9 @@ export function copyIsolatedDependencies(sourceRoot: string, destinationRoot: st
         try { copyOpenedRegularFile(fileFd, destination, budget, rootMountId); } finally { fs.closeSync(fileFd); }
       }
     }
-  };
-  try { visit(rootFd, destinationRoot); } finally { fs.closeSync(rootFd); }
+    };
+    visit(rootFd, destinationRoot);
+  } finally { fs.closeSync(rootFd); }
 }
 export function isOutputLimitError(error: unknown): boolean {
   return Boolean(error && typeof error === 'object' && 'code' in error &&
