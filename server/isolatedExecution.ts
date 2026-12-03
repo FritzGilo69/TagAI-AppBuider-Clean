@@ -219,6 +219,41 @@ export function copyIsolatedDependencies(sourceRoot: string, destinationRoot: st
   try { root = fs.realpathSync.native(sourceRoot); } catch (error: any) { if (error?.code === 'ENOENT') return; throw error; }
   const inputStat = fs.lstatSync(sourceRoot);
   if (!inputStat.isDirectory() || inputStat.isSymbolicLink()) throw new Error('The project dependency directory must be a regular directory.');
+
+  // The production execution backend is Linux-only. Keep the Windows/macOS
+  // path traversal for cross-platform verification, while never using it to
+  // launch untrusted project code.
+  if (process.platform !== 'linux') {
+    const visitPortable = (sourceDir: string, destinationDir: string) => {
+      const canonicalDir = fs.realpathSync.native(sourceDir);
+      if (!withinDirectory(root, canonicalDir) || fs.lstatSync(sourceDir).isSymbolicLink()) {
+        throw new Error('Dependency directory changed or escaped its root while snapshotting.');
+      }
+      fs.mkdirSync(destinationDir, { recursive: false, mode: 0o700 });
+      for (const entry of fs.readdirSync(sourceDir, { withFileTypes: true })) {
+        if (++budget.entries > MAX_SNAPSHOT_ENTRIES) throw new Error('Project and dependency snapshot exceeds the configured entry limit.');
+        const name = entry.name, lowerName = name.toLowerCase();
+        const isEnvironmentFile = lowerName === '.env' || (lowerName.startsWith('.env.') && lowerName !== '.env.example');
+        if (BLOCKED_DIRS.has(lowerName) || BLOCKED_FILES.has(lowerName) || BLOCKED_SECRET_NAME.test(name) || BLOCKED_KEY_EXT.test(name) || isEnvironmentFile) continue;
+        const itemPath = path.join(sourceDir, name), destination = path.join(destinationDir, name);
+        const itemStat = fs.lstatSync(itemPath);
+        if (itemStat.isSymbolicLink()) {
+          let canonical: string;
+          try { canonical = fs.realpathSync.native(itemPath); } catch { continue; }
+          if (!withinDirectory(root, canonical)) continue;
+          const targetStat = fs.statSync(canonical);
+          if (targetStat.isFile()) copyRegularFileNoFollow(canonical, destination, budget);
+        } else if (itemStat.isDirectory()) {
+          visitPortable(itemPath, destination);
+        } else if (itemStat.isFile()) {
+          copyRegularFileNoFollow(itemPath, destination, budget);
+        }
+      }
+    };
+    visitPortable(root, destinationRoot);
+    return;
+  }
+
   const directoryFlags = fs.constants.O_RDONLY | (fs.constants.O_DIRECTORY || 0) | (fs.constants.O_NOFOLLOW || 0);
   const rootFd = fs.openSync(root, directoryFlags);
   const rootStat = fs.fstatSync(rootFd);
@@ -258,7 +293,6 @@ export function copyIsolatedDependencies(sourceRoot: string, destinationRoot: st
   };
   try { visit(rootFd, destinationRoot); } finally { fs.closeSync(rootFd); }
 }
-
 export function isOutputLimitError(error: unknown): boolean {
   return Boolean(error && typeof error === 'object' && 'code' in error &&
     (error as { code?: unknown }).code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER');
