@@ -36,6 +36,10 @@ jobs:
       - name: Run semantic typecheck, lint, all tests and production build
         run: npm run verify:full
 
+      - name: Build and validate Windows launcher package
+        if: runner.os == 'Windows'
+        run: npm run build:windows -- /noninteractive
+
       - name: Upload dependency recovery log
         if: always()
         uses: actions/upload-artifact@v4
