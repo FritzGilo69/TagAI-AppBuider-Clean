@@ -62,6 +62,9 @@ test('dependency snapshot copies only in-tree targets and never bind-mounts host
   fs.mkdirSync(path.join(source, 'pkg'), { recursive: true });
   fs.mkdirSync(path.join(source, '.bin'));
   fs.writeFileSync(path.join(source, 'pkg', 'cli.js'), '#!/usr/bin/env node\\n');
+  fs.writeFileSync(path.join(source, 'pkg', '.env'), 'SECRET=leak');
+  fs.writeFileSync(path.join(source, 'pkg', '.env.production'), 'SECRET=leak');
+  fs.writeFileSync(path.join(source, 'pkg', '.env.example'), 'EXAMPLE=allowed');
   fs.writeFileSync(outside, 'DO_NOT_COPY');
   try {
     fs.symlinkSync('../pkg/cli.js', path.join(source, '.bin', 'pkg-cli'));
@@ -73,7 +76,34 @@ test('dependency snapshot copies only in-tree targets and never bind-mounts host
     assert.equal(fs.readFileSync(path.join(target, 'pkg', 'cli.js'), 'utf8'), '#!/usr/bin/env node\\n');
     assert.equal(fs.readFileSync(path.join(target, '.bin', 'pkg-cli'), 'utf8'), '#!/usr/bin/env node\\n');
     assert.equal(fs.existsSync(path.join(target, 'outside-link')), false);
+    assert.equal(fs.existsSync(path.join(target, 'pkg', '.env')), false);
+    assert.equal(fs.existsSync(path.join(target, 'pkg', '.env.production')), false);
+    assert.equal(fs.existsSync(path.join(target, 'pkg', '.env.example')), true);
     assert.equal(fs.existsSync(path.join(parent, 'snapshot', 'node_modules')), false);
     assert.ok(budget.files >= 2);
   } finally { fs.rmSync(parent, { recursive: true, force: true }); }
+});
+
+
+test('project snapshot skips multiply-linked files to prevent host aliasing', (t) => {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'tagai-hardlink-test-'));
+  const source = path.join(parent, 'source');
+  const target = path.join(parent, 'snapshot');
+  fs.mkdirSync(source);
+  fs.writeFileSync(path.join(source, 'linked-secret.txt'), 'shared-host-data');
+  try {
+    fs.linkSync(path.join(source, 'linked-secret.txt'), path.join(parent, 'outside-hardlink.txt'));
+  } catch (error) {
+    fs.rmSync(parent, { recursive: true, force: true });
+    t.skip(String(error));
+    return;
+  }
+  try {
+    const result = createIsolatedProjectSnapshot(source, target);
+    assert.equal(fs.existsSync(path.join(target, 'linked-secret.txt')), false);
+    assert.equal(result.files, 0);
+    assert.equal(fs.readFileSync(path.join(parent, 'outside-hardlink.txt'), 'utf8'), 'shared-host-data');
+  } finally {
+    fs.rmSync(parent, { recursive: true, force: true });
+  }
 });
