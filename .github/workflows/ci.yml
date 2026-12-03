@@ -36,6 +36,18 @@ jobs:
       - name: Run semantic typecheck, lint, all tests and production build
         run: npm run verify:full
 
+      - name: Install pinned Playwright browser test runner
+        if: runner.os == 'Linux'
+        run: npm install --no-save --package-lock=false @playwright/test@1.56.1
+
+      - name: Install Chromium for browser regression tests
+        if: runner.os == 'Linux'
+        run: npx playwright install --with-deps chromium
+
+      - name: Run production browser smoke tests
+        if: runner.os == 'Linux'
+        run: npx playwright test
+
       - name: Audit production dependency advisories
         if: runner.os == 'Linux'
         run: npm audit --omit=dev --audit-level=high
