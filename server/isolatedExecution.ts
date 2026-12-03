@@ -61,7 +61,7 @@ export function buildBubblewrapArgs(snapshotPath: string, dependencySnapshotPath
     '--clearenv',
     '--proc', '/proc',
     '--dev', '/dev',
-    '--tmpfs', '/tmp',
+    '--size', '268435456', '--tmpfs', '/tmp',
     '--dir', '/home',
     '--dir', '/home/tagai',
     '--setenv', 'HOME', '/home/tagai',
@@ -69,7 +69,8 @@ export function buildBubblewrapArgs(snapshotPath: string, dependencySnapshotPath
     '--setenv', 'PATH', nodePath,
     '--setenv', 'CI', '1',
     '--setenv', 'npm_config_cache', '/tmp/npm-cache',
-    '--bind', snapshotPath, '/workspace',
+    '--ro-bind', snapshotPath, '/input',
+    '--size', '2147483648', '--tmpfs', '/workspace',
   );
   if (dependencySnapshotPath) args.push('--dir', '/workspace/node_modules', '--ro-bind', dependencySnapshotPath, '/workspace/node_modules');
   args.push('--chdir', '/workspace');
@@ -275,7 +276,11 @@ export async function runIsolatedProjectCommand(request: IsolatedExecutionReques
     const npmPath = fs.existsSync(hostNpmPath) ? path.join(runtimeMountPath, 'bin', 'npm') : '/usr/bin/npm';
     const prlimitPath = '/usr/bin/prlimit';
     if (!fs.existsSync(npmPath === '/usr/bin/npm' ? npmPath : hostNpmPath) || !fs.existsSync(prlimitPath)) throw new Error('The isolated Node/npm runtime or Linux resource-limit utility is unavailable. No host fallback was attempted.');
-    const sandboxArgs = [...buildBubblewrapArgs(snapshotPath, dependencyMount, runtimeRoot), '--', npmPath, ...commandArgs(request.command)];
+    const sandboxArgs = [
+      ...buildBubblewrapArgs(snapshotPath, dependencyMount, runtimeRoot),
+      '--', '/bin/sh', '-c', 'cp -a /input/. /workspace/ && exec "$@"', 'tagai-sandbox-init',
+      npmPath, ...commandArgs(request.command),
+    ];
     const args = ['--as=8589934592', '--nproc=64', '--nofile=256', '--fsize=268435456', '--core=0', '--cpu=180', '--', bwrap, ...sandboxArgs];
     const timeoutMs = Math.max(1_000, Math.min(180_000, request.timeoutMs ?? 120_000));
     try {
