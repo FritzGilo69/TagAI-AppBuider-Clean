@@ -243,7 +243,9 @@ export function copyIsolatedDependencies(sourceRoot: string, destinationRoot: st
         } finally { fs.closeSync(childFd); }
       } else if (entry.isFile()) {
         const fileFd = fs.openSync(source, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
-        try { copyOpenedRegularFile(fileFd, destination, budget); } finally { fs.closeSync(fileFd); }
+        try {
+          if (fs.fstatSync(fileFd).dev === rootDevice) copyOpenedRegularFile(fileFd, destination, budget);
+        } finally { fs.closeSync(fileFd); }
       } else if (entry.isSymbolicLink()) {
         let canonical: string;
         try { canonical = fs.realpathSync.native(source); } catch { continue; }

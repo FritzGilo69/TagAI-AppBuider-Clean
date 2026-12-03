@@ -121,3 +121,16 @@ test('isolated output-buffer overflow is classified separately from timeout', ()
   assert.equal(isOutputLimitError({ code: 'ETIMEDOUT', killed: true }), false);
   assert.equal(isOutputLimitError(new Error('ordinary failure')), false);
 });
+
+test('dependency snapshot rejects a symlinked node_modules root', (t) => {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'tagai-deps-root-test-'));
+  const real = path.join(parent, 'real-node_modules');
+  const alias = path.join(parent, 'node_modules-link');
+  const target = path.join(parent, 'snapshot');
+  fs.mkdirSync(real);
+  try { fs.symlinkSync(real, alias, 'dir'); } catch (error) { fs.rmSync(parent, { recursive: true, force: true }); t.skip(String(error)); return; }
+  try {
+    assert.throws(() => copyIsolatedDependencies(alias, target, { files: 0, bytes: 0, entries: 0 }), /regular directory/);
+    assert.equal(fs.existsSync(target), false);
+  } finally { fs.rmSync(parent, { recursive: true, force: true }); }
+});
