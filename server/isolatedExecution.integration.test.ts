@@ -2,13 +2,21 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { registerWriteRoot } from './paths.ts';
 import { runIsolatedProjectCommand } from './isolatedExecution.ts';
 
 test('real bubblewrap execution enforces network, host-file, environment, dependency and write boundaries', {
   skip: process.platform !== 'linux' || process.env.TAGAI_RUN_BWRAP_INTEGRATION !== '1',
-}, async () => {
+}, async (t) => {
+  const bwrap = process.env.TAGAI_BWRAP_PATH || '/usr/bin/bwrap';
+  const namespaceProbe = spawnSync(bwrap, ['--unshare-user', '--unshare-net', '--uid', '0', '--gid', '0', '--ro-bind', '/usr', '/usr', '--proc', '/proc', '--dev', '/dev', '--', '/usr/bin/true'], { encoding: 'utf8', timeout: 5_000 });
+  if (namespaceProbe.status !== 0) {
+    const reason = String(namespaceProbe.stderr || namespaceProbe.error?.message || 'namespace capability probe failed').trim();
+    t.skip(`Host does not permit required Linux namespaces; real execution was not exercised: ${reason}`);
+    return;
+  }
   const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'tagai-bwrap-integration-'));
   const project = path.join(parent, 'project');
   const secret = path.join(parent, 'host-secret.txt');
