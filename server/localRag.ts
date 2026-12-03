@@ -134,9 +134,9 @@ export async function indexProjectKnowledge(
       if ('status' in target) throw new Error(target.error);
       const stat = fs.lstatSync(target.absolute);
       if (!stat.isFile() || stat.isSymbolicLink() || stat.size > MAX_SOURCE_FILE_BYTES) throw new Error('File is not eligible for local indexing.');
-      const lines = fs.readFileSync(target.absolute, 'utf8').split(/\\r?\\n/);
+      const lines = fs.readFileSync(target.absolute, 'utf8').split(/\r?\n/);
       for (let page = 0; page < 10 && page * 120 < lines.length && chunks.length < MAX_CHUNKS; page += 1) {
-        const pageText = lines.slice(page * 120, (page + 1) * 120).join('\\n');
+        const pageText = lines.slice(page * 120, (page + 1) * 120).join('\n');
         for (const part of splitChunks(pageText)) {
           if (chunks.length >= MAX_CHUNKS) break;
           chunks.push({ path: file, text: part });
