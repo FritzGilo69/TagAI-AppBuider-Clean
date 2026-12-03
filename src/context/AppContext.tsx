@@ -757,6 +757,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const chatsRef = useRef(chats);
   const chatMessagesRef = useRef(chatMessages);
   const projectFilesByProjectRef = useRef(projectFilesByProject);
+  activeChatIdRef.current = activeChatId;
   chatsRef.current = chats;
   chatMessagesRef.current = chatMessages;
   projectFilesByProjectRef.current = projectFilesByProject;
@@ -770,9 +771,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       : { ...previous, [key]: files });
   };
 
-  useEffect(() => {
-    activeChatIdRef.current = activeChatId;
-  }, [activeChatId]);
 
   // Hydrate from disk before any persistence effect can write a fresh origin's
   // empty localStorage over the saved conversation state.
