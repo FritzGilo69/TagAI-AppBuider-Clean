@@ -28,7 +28,7 @@ export function parseAgentActionResponse(rawResponse: string): ParsedAgentAction
   if (parsed.tool === 'search_text' && (!input.query || input.query.length > 300)) throw new Error('search_text requires a query of at most 300 characters.');
   if (parsed.tool === 'rag_search' && (!input.query || input.query.length > 1000)) throw new Error('rag_search requires a query of at most 1000 characters.');
   if (parsed.tool === 'rag_index' && Object.keys(input).length > 0) throw new Error('rag_index does not accept additional input fields.');
-  if (parsed.tool === 'rag_search' && input.topK && (!/^\\d+$/.test(input.topK) || Number(input.topK) < 1 || Number(input.topK) > 10)) throw new Error('rag_search topK must be a number from 1 to 10.');
+  if (parsed.tool === 'rag_search' && input.topK && (!Number.isInteger(Number(input.topK)) || Number(input.topK) < 1 || Number(input.topK) > 10)) throw new Error('rag_search topK must be a number from 1 to 10.');
   if (parsed.tool === 'write_file') {
     if (!input.path || input.path.length > 500 || typeof input.content !== 'string') throw new Error('write_file requires a relative path and string content.');
     if (new TextEncoder().encode(input.content).byteLength > 512 * 1024) throw new Error('The requested file content exceeds 512 KB.');
