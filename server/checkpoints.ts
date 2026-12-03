@@ -64,7 +64,7 @@ function collectProjectFiles(projectRoot: string): { entries: ProjectWriteEntry[
         excluded.push(relativePath);
         continue;
       }
-      if (/^\\.env(?:\\.|$)/i.test(basename) && basename !== '.env.example') {
+      if (/^\.env(?:\.|$)/i.test(basename) && basename !== '.env.example') {
         excluded.push(relativePath);
         continue;
       }
