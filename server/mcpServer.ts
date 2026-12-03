@@ -58,7 +58,7 @@ export async function handleMcpRequest(
   }
   if (request.method === 'ping') return { status: 200, body: { jsonrpc: '2.0', id, result: {} } };
   if (request.method === 'tools/list') {
-    return { status: 200, body: { jsonrpc: '2.0', id, result: { tools: TOOL_DEFINITIONS.map(({ name, description, inputSchema }) => ({ name, description, inputSchema, annotations: { readOnlyHint: !['rag_index'].includes(item.name), destructiveHint: false, idempotentHint: true, openWorldHint: false } })) } } };
+    return { status: 200, body: { jsonrpc: '2.0', id, result: { tools: TOOL_DEFINITIONS.map((item) => ({ name: item.name, description: item.description, inputSchema: item.inputSchema, annotations: { readOnlyHint: item.tool !== 'rag_index', destructiveHint: false, idempotentHint: true, openWorldHint: false } })) } } };
   }
   if (request.method === 'tools/call') {
     const name = String(params.name || '');
