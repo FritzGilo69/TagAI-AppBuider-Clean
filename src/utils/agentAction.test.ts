@@ -55,3 +55,11 @@ test('agent action parser accepts safe project skill discovery and reading', () 
   });
   assert.throws(() => parseAgentActionResponse('{"tool":"read_skill","input":{"name":"../secrets"}}'), /valid skill name/);
 });
+
+
+test('agent action parser rejects extra fields, malformed input objects and prototype keys', () => {
+  assert.throws(() => parseAgentActionResponse('{"tool":"list_files","input":{"command":"whoami"}}'), /Unexpected input field/);
+  assert.throws(() => parseAgentActionResponse('{"tool":"list_files","input":[]}'), /JSON object/);
+  assert.throws(() => parseAgentActionResponse('{"tool":"list_files","input":{"__proto__":"unsafe"}}'), /Unsafe tool input property/);
+  assert.throws(() => parseAgentActionResponse('{"tool":"read_file","input":{"path":"README.md","lineCount":"1","extra":"x"}}'), /Unexpected input field/);
+});

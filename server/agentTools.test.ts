@@ -188,7 +188,7 @@ test('Git inspection tools are read-only and return bounded repository informati
 
     // The tools accept no model-supplied command arguments and do not mutate refs.
     const branchBefore = String((await (await import('child_process')).execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'])).toString());
-    await executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'git_status', input: { args: '--config core.sshCommand=unsafe' } });
+    await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'git_status', input: { args: '--config core.sshCommand=unsafe' } }), /Unexpected input field/);
     const branchAfter = String((await (await import('child_process')).execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'])).toString());
     assert.equal(branchAfter, branchBefore);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
@@ -252,4 +252,18 @@ test('project skill discovery ignores symlinks and oversized skill files', async
     fs.rmSync(root, { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
   }
+});
+
+
+test('server tool boundary rejects unknown fields, non-string values and prototype keys', async () => {
+  const root = makeProject();
+  try {
+    await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'list_files', input: { command: 'whoami' } }), /Unexpected input field/);
+    await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'read_file', input: { path: 'README.md', startLine: 1 } }), /must be text/);
+    await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'read_file', input: { path: 'README.md', startLine: '1junk' } }), /positive integer/);
+    await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'rag_search', input: { query: 'test', topK: '99' } }), /topK/);
+    const polluted = JSON.parse('{"__proto__":"unsafe"}');
+    await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'list_files', input: polluted }), /Unsafe agent tool input property/);
+    await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'list_files', input: [] as never }), /plain object/);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

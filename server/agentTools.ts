@@ -31,6 +31,48 @@ function requirePermission(mode: AgentPermissionMode, approved: boolean): void {
   if (mode === 'Ask' && !approved) throw new Error('This tool requires explicit user approval in Ask mode.');
 }
 
+const TOOL_INPUT_KEYS: Record<AgentToolName, ReadonlySet<string>> = {
+  list_files: new Set(),
+  read_file: new Set(['path', 'startLine', 'lineCount']),
+  search_text: new Set(['query']),
+  write_file: new Set(['path', 'content']),
+  git_status: new Set(),
+  git_diff: new Set(),
+  git_log: new Set(),
+  rag_index: new Set(),
+  rag_search: new Set(['query', 'topK']),
+  list_skills: new Set(),
+  read_skill: new Set(['name']),
+};
+
+/** Revalidate untrusted model/tool JSON at the server boundary, independently of the UI parser. */
+export function validateAgentToolInput(tool: AgentToolName, rawInput: unknown): Record<string, string> {
+  if (rawInput === undefined || rawInput === null) return {};
+  if (typeof rawInput !== 'object' || Array.isArray(rawInput)) throw new Error('Agent tool input must be a plain object.');
+  const prototype = Object.getPrototypeOf(rawInput);
+  if (prototype !== Object.prototype && prototype !== null) throw new Error('Agent tool input must be a plain object.');
+  const entries = Object.entries(rawInput as Record<string, unknown>);
+  if (entries.length > 4) throw new Error('Agent tool input contains too many fields.');
+  const allowed = TOOL_INPUT_KEYS[tool];
+  const input: Record<string, string> = {};
+  for (const [key, value] of entries) {
+    if (key === '__proto__' || key === 'prototype' || key === 'constructor') throw new Error('Unsafe agent tool input property.');
+    if (!allowed.has(key)) throw new Error(`Unexpected input field for ${tool}: ${key}.`);
+    if (typeof value !== 'string') throw new Error(`Agent tool input ${key} must be text.`);
+    const maxLength = key === 'content' ? 512 * 1024 : key === 'path' ? 500 : key === 'name' ? 64 : key === 'query' ? 1000 : 12;
+    if (value.length > maxLength) throw new Error(`Agent tool input ${key} exceeds its ${maxLength}-character limit.`);
+    input[key] = value;
+  }
+  if (tool === 'read_file') {
+    if (!input.path || !/^[1-9]\\d{0,7}$/.test(input.startLine || '1') || !/^[1-9]\\d{0,3}$/.test(input.lineCount || '80')) throw new Error('read_file requires a relative path and positive integer line bounds.');
+  }
+  if (tool === 'search_text' && !input.query?.trim()) throw new Error('search_text requires a non-empty query.');
+  if (tool === 'write_file' && (!input.path || !Object.prototype.hasOwnProperty.call(input, 'content'))) throw new Error('write_file requires a relative path and string content.');
+  if (tool === 'rag_search' && (!input.query?.trim() || (input.topK !== undefined && (!/^\\d+$/.test(input.topK) || Number(input.topK) < 1 || Number(input.topK) > 10)))) throw new Error('rag_search requires a query and an optional topK from 1 to 10.');
+  if (tool === 'read_skill' && (!input.name || !/^[a-z0-9][a-z0-9._-]{0,63}$/i.test(input.name))) throw new Error('read_skill requires a valid skill name.');
+  return input;
+}
+
 function getProjectRoot(projectPath: string): string {
   const root = assertWriteRoot(projectPath);
   if ('status' in root) throw new Error(root.error);
@@ -88,7 +130,7 @@ export async function executeAgentTool(request: AgentToolRequest): Promise<Recor
   if ((request.tool as string) === 'run_check') throw new Error('Automated project checks are disabled until TagAI provides an OS-level sandbox. Run checks manually in a trusted terminal.');
   requirePermission(request.mode, request.approved === true);
   const root = getProjectRoot(request.projectPath);
-  const input = request.input || {};
+  const input = validateAgentToolInput(request.tool, request.input);
 
   if (request.tool === 'list_skills') {
     const skillsRoot = path.join(root, '.tagai', 'skills');

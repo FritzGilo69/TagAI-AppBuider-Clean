@@ -18,12 +18,24 @@ export function parseAgentActionResponse(rawResponse: string): ParsedAgentAction
   if (parsed.done === true) return { done: true, summary: typeof parsed.summary === 'string' ? parsed.summary.trim().slice(0, 1000) : 'The agent reported that the task is complete.' };
   if (typeof parsed.tool !== 'string' || !ALLOWED_TOOLS.has(parsed.tool)) throw new Error('The model requested a tool that is not in TagAI’s allowlist.');
   const input: Record<string, string> = {};
-  if (parsed.input && typeof parsed.input === 'object' && !Array.isArray(parsed.input)) {
-    for (const [key, value] of Object.entries(parsed.input)) {
+  if (parsed.input !== undefined && (!parsed.input || typeof parsed.input !== 'object' || Array.isArray(parsed.input))) throw new Error('Tool input must be a JSON object.');
+  if (parsed.input && typeof parsed.input === 'object') {
+    const entries = Object.entries(parsed.input);
+    if (entries.length > 4) throw new Error('Tool input contains too many fields.');
+    for (const [key, value] of entries) {
+      if (key === '__proto__' || key === 'prototype' || key === 'constructor') throw new Error('Unsafe tool input property.');
       if (typeof value !== 'string') throw new Error(`Tool input ${key} must be text.`);
       input[key] = value;
     }
   }
+  const allowedInputKeys: Record<AgentActionTool, ReadonlySet<string>> = {
+    list_files: new Set(), read_file: new Set(['path', 'startLine', 'lineCount']),
+    search_text: new Set(['query']), write_file: new Set(['path', 'content']),
+    git_status: new Set(), git_diff: new Set(), git_log: new Set(),
+    rag_index: new Set(), rag_search: new Set(['query', 'topK']),
+    list_skills: new Set(), read_skill: new Set(['name']),
+  };
+  for (const key of Object.keys(input)) if (!allowedInputKeys[parsed.tool].has(key)) throw new Error(`Unexpected input field for ${parsed.tool}: ${key}.`);
   if (parsed.tool === 'read_file' && (!input.path || input.path.length > 500)) throw new Error('read_file requires a valid relative path.');
   if (parsed.tool === 'search_text' && (!input.query || input.query.length > 300)) throw new Error('search_text requires a query of at most 300 characters.');
   if (parsed.tool === 'read_skill' && (!input.name || input.name.length > 64 || !/^[a-z0-9][a-z0-9._-]{0,63}$/i.test(input.name))) throw new Error('read_skill requires a valid skill name.');
