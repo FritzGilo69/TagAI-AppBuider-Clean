@@ -36,7 +36,8 @@ export function validateWindowsHostFolder(input: string): string {
   if (!/^[A-Za-z]:\\(?:[^<>:"|?*\r\n]+\\?)*$/.test(value) || value.startsWith('\\\\') || value.includes('..')) {
     throw new Error('Windows Sandbox host folders must be normalized absolute drive paths without traversal or device namespaces.');
   }
-  return value.replace(/\\+$/, '') || value.slice(0, 3);
+  const normalized = value.replace(/\\+$/, '');
+  return /^[A-Za-z]:$/.test(normalized) ? `${normalized}\\` : normalized;
 }
 
 export function buildWindowsSandboxConfig(options: WindowsSandboxConfigOptions): string {

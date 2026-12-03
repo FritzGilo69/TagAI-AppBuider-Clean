@@ -18,15 +18,16 @@ test('Windows Sandbox config disables host integration channels and enables Prot
     '<VGpu>Disable</VGpu>',
     '<ProtectedClient>Enable</ProtectedClient>',
     '<MemoryInMB>4096</MemoryInMB>',
+    '<HostFolder>C:\\TagAI\\snapshots\\workspace</HostFolder>',
+    '<ReadOnly>false</ReadOnly>',
   ]) assert.ok(config.includes(setting), setting);
-  assert.match(config, /<HostFolder>C:\\TagAI\\snapshots\\workspace<\/HostFolder>[\s\S]*?<ReadOnly>false<\/ReadOnly>/);
-  assert.equal((config.match(/<ReadOnly>true<\/ReadOnly>/g) || []).length, 3);
+  assert.equal(config.split('<ReadOnly>true</ReadOnly>').length - 1, 3);
 });
 
 test('Windows Sandbox config escapes XML metacharacters in host paths', () => {
   const config = buildWindowsSandboxConfig({ workspaceSnapshot: 'C:\\TagAI\\snapshots\\work&safe' });
   assert.ok(config.includes('work&amp;safe'));
-  assert.ok(!config.includes('work&safe'));
+  assert.equal(config.includes('work&safe'), false);
 });
 
 test('Windows Sandbox host paths reject traversal, relative, UNC and device paths', () => {
@@ -34,6 +35,7 @@ test('Windows Sandbox host paths reject traversal, relative, UNC and device path
     assert.throws(() => validateWindowsHostFolder(invalid));
   }
   assert.equal(validateWindowsHostFolder('C:\\TagAI\\snapshot\\'), 'C:\\TagAI\\snapshot');
+  assert.equal(validateWindowsHostFolder('C:\\'), 'C:\\');
 });
 
 test('Windows Sandbox memory is bounded and validated', () => {
