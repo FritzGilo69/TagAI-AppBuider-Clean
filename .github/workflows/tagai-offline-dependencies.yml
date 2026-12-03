@@ -56,6 +56,8 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw 'The Windows offline dependency installer failed.' }
             npm run verify:full
             if ($LASTEXITCODE -ne 0) { throw 'Dependency-backed project verification failed.' }
+            npm run build:windows -- /noninteractive
+            if ($LASTEXITCODE -ne 0) { throw 'Windows launcher package build failed after offline installation.' }
           } catch {
             Write-Error $_
             throw $_
