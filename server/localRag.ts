@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { randomBytes } from 'crypto';
 import { executeAgentTool } from './agentTools.ts';
 
 const INDEX_DIR = '.tagai';
@@ -7,6 +8,8 @@ const INDEX_FILE = 'rag-index.json';
 const ALLOWED_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.md', '.json', '.css', '.html', '.py', '.yml', '.yaml', '.toml', '.txt']);
 const MAX_FILES = 100;
 const MAX_CHUNKS = 300;
+const MAX_EMBEDDING_DIMENSIONS = 4096;
+const MAX_INDEX_BYTES = 32 * 1024 * 1024;
 const CHUNK_CHARS = 1400;
 const CHUNK_OVERLAP = 180;
 
@@ -38,7 +41,7 @@ async function embed(texts: string[], fetchImpl: FetchLike, baseUrl: string, mod
   const payload = await response.json() as { embeddings?: unknown };
   if (!Array.isArray(payload.embeddings) || payload.embeddings.length !== texts.length) throw new Error('Ollama returned an invalid embedding batch.');
   const vectors = payload.embeddings.map((vector: unknown) => {
-    if (!Array.isArray(vector) || vector.length < 2 || vector.length > 16384 || !vector.every((value) => typeof value === 'number' && Number.isFinite(value))) {
+    if (!Array.isArray(vector) || vector.length < 2 || vector.length > MAX_EMBEDDING_DIMENSIONS || !vector.every((value) => typeof value === 'number' && Number.isFinite(value))) {
       throw new Error('Ollama returned a malformed embedding vector.');
     }
     return vector as number[];
@@ -133,9 +136,19 @@ export async function indexProjectKnowledge(
     chunks: chunks.map((chunk, i) => ({ ...chunk, embedding: vectors[i] })),
   };
   const file = safeIndexPath(root);
-  const temp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(temp, JSON.stringify(index), { encoding: 'utf8', mode: 0o600, flag: 'wx' });
-  try { fs.renameSync(temp, file); } catch (error) { try { fs.unlinkSync(temp); } catch {} throw error; }
+  const serialized = JSON.stringify(index);
+  if (Buffer.byteLength(serialized, 'utf8') > MAX_INDEX_BYTES) {
+    throw new Error('The generated local RAG index exceeds the 32 MB safety limit. Reduce the indexed project size or embedding dimensions.');
+  }
+  // Use a unique temp name so a crash-leftover file cannot block future indexing.
+  const temp = `${file}.${process.pid}.${randomBytes(8).toString('hex')}.tmp`;
+  try {
+    fs.writeFileSync(temp, serialized, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+    fs.renameSync(temp, file);
+  } catch (error) {
+    try { if (fs.existsSync(temp)) fs.unlinkSync(temp); } catch { /* best-effort temp cleanup */ }
+    throw error;
+  }
   return { success: true, indexedFiles: new Set(chunks.map((chunk) => chunk.path)).size, indexedChunks: chunks.length, skippedFiles, model: config.model, createdAt: index.createdAt, storage: path.relative(root, file).split(path.sep).join('/') };
 }
 
@@ -149,14 +162,38 @@ export async function searchProjectKnowledge(
   const root = path.resolve(projectPath);
   const file = safeIndexPath(root);
   if (!fs.existsSync(file)) throw new Error('This project has no local knowledge index yet. Run tagai_rag_index first.');
+  const indexStat = fs.lstatSync(file);
+  if (!indexStat.isFile() || indexStat.isSymbolicLink() || indexStat.size > MAX_INDEX_BYTES) {
+    throw new Error('The local RAG index is not a safe regular file or exceeds the 32 MB safety limit.');
+  }
   const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as RagIndex;
-  if (parsed.version !== 1 || parsed.projectPath !== root || !Array.isArray(parsed.chunks) || parsed.chunks.length > MAX_CHUNKS) {
+  if (
+    parsed.version !== 1 ||
+    parsed.projectPath !== root ||
+    !Array.isArray(parsed.chunks) ||
+    parsed.chunks.length > MAX_CHUNKS ||
+    parsed.chunks.some((chunk) =>
+      !chunk ||
+      typeof chunk.path !== 'string' ||
+      typeof chunk.text !== 'string' ||
+      chunk.text.length > CHUNK_CHARS ||
+      !Array.isArray(chunk.embedding) ||
+      chunk.embedding.length < 2 ||
+      chunk.embedding.length > MAX_EMBEDDING_DIMENSIONS ||
+      !chunk.embedding.every((value) => typeof value === 'number' && Number.isFinite(value))
+    )
+  ) {
     throw new Error('The local RAG index is invalid or belongs to a different project.');
   }
   const config = embeddingConfig();
   if (parsed.model !== config.model) throw new Error(`The index uses ${parsed.model}; current embedding model is ${config.model}. Re-index this project.`);
   const [queryVector] = await embed([cleanQuery], options.fetchImpl || fetch, config.baseUrl, config.model);
-  const topK = Math.max(1, Math.min(10, Math.trunc(options.topK || 5)));
+  if (parsed.chunks.some((chunk) => chunk.embedding.length !== queryVector.length)) {
+    throw new Error('The local embedding dimensions changed. Re-index this project before searching.');
+  }
+  const requestedTopK = options.topK ?? 5;
+  if (!Number.isInteger(requestedTopK) || requestedTopK < 1 || requestedTopK > 10) throw new Error('RAG topK must be an integer from 1 to 10.');
+  const topK = requestedTopK;
   const results = parsed.chunks
     .map((chunk) => ({ path: chunk.path, text: chunk.text, score: cosineSimilarity(queryVector, chunk.embedding) }))
     .sort((a, b) => b.score - a.score)

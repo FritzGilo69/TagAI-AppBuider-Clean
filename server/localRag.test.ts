@@ -56,6 +56,43 @@ test('local RAG retrieves the semantically matching chunk', async () => {
   }
 });
 
+test('local RAG indexing is not blocked by a stale temp file from an earlier crash', async () => {
+  const root = project();
+  const previousModel = process.env.TAGAI_EMBED_MODEL;
+  try {
+    process.env.TAGAI_EMBED_MODEL = 'test-embed';
+    fs.writeFileSync(path.join(root, '.tagai-rag-placeholder'), 'placeholder');
+    fs.mkdirSync(path.join(root, '.tagai'));
+    fs.writeFileSync(path.join(root, '.tagai', `rag-index.json.${process.pid}.tmp`), 'stale partial write');
+    const result = await indexProjectKnowledge(root, { fetchImpl: mockFetch });
+    assert.equal(result.success, true);
+    assert.ok(fs.existsSync(path.join(root, '.tagai', 'rag-index.json')));
+  } finally {
+    if (previousModel === undefined) delete process.env.TAGAI_EMBED_MODEL; else process.env.TAGAI_EMBED_MODEL = previousModel;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('local RAG rejects corrupted index chunks and dimension mismatches', async () => {
+  const root = project();
+  const previousModel = process.env.TAGAI_EMBED_MODEL;
+  try {
+    process.env.TAGAI_EMBED_MODEL = 'test-embed';
+    await indexProjectKnowledge(root, { fetchImpl: mockFetch });
+    const file = path.join(root, '.tagai', 'rag-index.json');
+    const index = JSON.parse(fs.readFileSync(file, 'utf8'));
+    index.chunks[0].embedding = [1, 2];
+    fs.writeFileSync(file, JSON.stringify(index));
+    await assert.rejects(() => searchProjectKnowledge(root, 'alpha architecture', { fetchImpl: mockFetch }), /dimensions changed/);
+    index.chunks[0].embedding = 'invalid';
+    fs.writeFileSync(file, JSON.stringify(index));
+    await assert.rejects(() => searchProjectKnowledge(root, 'alpha architecture', { fetchImpl: mockFetch }), /index is invalid/);
+  } finally {
+    if (previousModel === undefined) delete process.env.TAGAI_EMBED_MODEL; else process.env.TAGAI_EMBED_MODEL = previousModel;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('local RAG refuses remote embedding endpoints', async () => {
   const root = project();
   const previousUrl = process.env.TAGAI_OLLAMA_URL;
