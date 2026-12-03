@@ -58,7 +58,7 @@ test('run_check is disabled because project-controlled tooling is not sandboxed'
   try {
     fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ scripts: { test: 'echo SHOULD_NOT_RUN' } }));
     await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'run_check' as never, input: { check: 'postinstall' } }), /disabled until TagAI provides an OS-level sandbox/);
-    await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'run_check' as any, input: { check: 'test' } }), /disabled until TagAI provides an OS-level sandbox/);
+    await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'run_check' as never, input: { check: 'test' } }), /disabled until TagAI provides an OS-level sandbox/);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -97,13 +97,13 @@ test('file inventory never reveals credential filenames or protected folders', a
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
-test('run_check rejects a symlinked package manifest', async () => {
+test('legacy run_check requests are blocked before project manifest inspection', async () => {
   const root = makeProject();
   const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'tagai-agent-manifest-'));
   try {
     fs.writeFileSync(path.join(outside, 'package.json'), JSON.stringify({ scripts: { test: 'echo unsafe' } }));
     fs.symlinkSync(path.join(outside, 'package.json'), path.join(root, 'package.json'));
-    await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'run_check' as any, input: { check: 'test' } }), /disabled until TagAI provides an OS-level sandbox/);
+    await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'run_check' as never, input: { check: 'test' } }), /disabled until TagAI provides an OS-level sandbox/);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });
