@@ -149,6 +149,68 @@ test('dependency snapshot rejects a symlinked node_modules root', (t) => {
   } finally { fs.rmSync(parent, { recursive: true, force: true }); }
 });
 
+test('Linux project snapshot rejects a root directory swapped between validation and open', (t) => {
+  if (process.platform !== 'linux') { t.skip('Linux descriptor-boundary test'); return; }
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'tagai-root-swap-test-'));
+  const source = path.join(parent, 'source');
+  const moved = path.join(parent, 'original');
+  const target = path.join(parent, 'snapshot');
+  fs.mkdirSync(source);
+  fs.writeFileSync(path.join(source, 'trusted.txt'), 'trusted');
+  const originalOpen = fs.openSync;
+  let swapped = false;
+  try {
+    (fs as any).openSync = (file: fs.PathLike, ...args: any[]) => {
+      if (!swapped && file === source) {
+        swapped = true;
+        fs.renameSync(source, moved);
+        fs.mkdirSync(source);
+        fs.writeFileSync(path.join(source, 'attacker.txt'), 'replacement');
+      }
+      return (originalOpen as any)(file, ...args);
+    };
+    assert.throws(
+      () => createIsolatedProjectSnapshot(source, target),
+      /Project root changed while opening its isolated snapshot boundary/,
+    );
+    assert.equal(swapped, true);
+  } finally {
+    (fs as any).openSync = originalOpen;
+    fs.rmSync(parent, { recursive: true, force: true });
+  }
+});
+
+test('Linux dependency snapshot rejects a root directory swapped between validation and open', (t) => {
+  if (process.platform !== 'linux') { t.skip('Linux descriptor-boundary test'); return; }
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'tagai-deps-root-swap-test-'));
+  const source = path.join(parent, 'node_modules');
+  const moved = path.join(parent, 'original-node_modules');
+  const target = path.join(parent, 'snapshot');
+  fs.mkdirSync(source);
+  fs.writeFileSync(path.join(source, 'trusted.js'), 'module.exports = true;');
+  const originalOpen = fs.openSync;
+  let swapped = false;
+  try {
+    (fs as any).openSync = (file: fs.PathLike, ...args: any[]) => {
+      if (!swapped && file === source) {
+        swapped = true;
+        fs.renameSync(source, moved);
+        fs.mkdirSync(source);
+        fs.writeFileSync(path.join(source, 'attacker.js'), 'module.exports = false;');
+      }
+      return (originalOpen as any)(file, ...args);
+    };
+    assert.throws(
+      () => copyIsolatedDependencies(source, target, { files: 0, bytes: 0, entries: 0 }),
+      /dependency directory changed while opening its snapshot boundary/i,
+    );
+    assert.equal(swapped, true);
+  } finally {
+    (fs as any).openSync = originalOpen;
+    fs.rmSync(parent, { recursive: true, force: true });
+  }
+});
+
 test('snapshot rejects a file modified while its contents are being copied', () => {
   const parent = fs.mkdtempSync(path.join(os.tmpdir(), 'tagai-snapshot-mutation-test-'));
   const source = path.join(parent, 'source');

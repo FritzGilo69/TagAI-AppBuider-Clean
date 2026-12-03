@@ -175,7 +175,9 @@ export function createIsolatedProjectSnapshot(sourceRoot: string, destinationRoo
     const rootFd = fs.openSync(sourceRoot, directoryFlags);
     try {
       const rootStat = fs.fstatSync(rootFd);
-      if (!rootStat.isDirectory()) throw new Error('Project root must be a regular directory.');
+      if (!rootStat.isDirectory() || rootStat.dev !== suppliedRootStat.dev || rootStat.ino !== suppliedRootStat.ino) {
+        throw new Error('Project root changed while opening its isolated snapshot boundary.');
+      }
       const rootDevice = rootStat.dev;
       const rootMountId = getLinuxMountId(rootFd);
       const visitFd = (directoryFd: number, destinationDir: string, relativeDir = '') => {
@@ -284,10 +286,13 @@ export function copyIsolatedDependencies(sourceRoot: string, destinationRoot: st
   const rootFd = fs.openSync(sourceRoot, directoryFlags);
   try {
     const rootStat = fs.fstatSync(rootFd);
-    if (!rootStat.isDirectory()) throw new Error('The project dependency directory must be a regular directory.');
+    if (!rootStat.isDirectory() || rootStat.dev !== inputStat.dev || rootStat.ino !== inputStat.ino) {
+      throw new Error('The project dependency directory changed while opening its snapshot boundary.');
+    }
     const rootDevice = rootStat.dev;
     const rootMountId = getLinuxMountId(rootFd);
     const anchoredRoot = fs.realpathSync.native(`/proc/self/fd/${rootFd}`);
+    if (anchoredRoot !== root) throw new Error('The project dependency directory changed while opening its snapshot boundary.');
     root = anchoredRoot;
     const visit = (directoryFd: number, destinationDir: string) => {
     const anchored = `/proc/self/fd/${directoryFd}`;
