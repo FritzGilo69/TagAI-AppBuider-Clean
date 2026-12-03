@@ -27,7 +27,6 @@ import {
 } from './server/security.ts';
 import { createChatSseWriter, createDisconnectAwareFetch } from './server/chatStreamTransport.ts';
 import { createChildDirectory } from './server/fsBrowser.ts';
-import { runDiagnosticProcess } from './server/diagnosticProcess.ts';
 import {
   assertWriteRoot,
   canonicalDirectory,
@@ -3790,41 +3789,9 @@ app.post('/api/chat', async (req: Request, res: Response) => {
         const runtime = detectProjectRuntime(guardedProjectPath);
         diagnosticRuntime = `${runtime.label}: ${runtime.details}`;
         const entryPoint = runtime.entryPoint || targetFile;
-        const runtimeScript = runtime.script;
-        if (runtimeScript) {
-          const npmCommand = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-          diagnosticOutput = await runDiagnosticProcess(
-            npmCommand,
-            ['run', runtimeScript],
-            { cwd: guardedProjectPath, timeoutMs: 15_000, signal: clientController.signal, maxOutputChars: 3000 },
-          );
-        } else if (entryPoint) {
-          const absEntry = path.resolve(guardedProjectPath, entryPoint);
-          let diagnosticFile = '';
-          let diagnosticArgs: string[] = [];
-          if (/\.py$/i.test(entryPoint)) {
-            diagnosticFile = resolveProjectPythonExecutable(guardedProjectPath);
-            diagnosticArgs = [absEntry];
-          } else if (/\.js$/i.test(entryPoint)) {
-            diagnosticFile = process.execPath;
-            diagnosticArgs = [absEntry];
-          } else if (/\.ts$/i.test(entryPoint)) {
-            diagnosticFile = process.execPath;
-            diagnosticArgs = ['--import', 'tsx', absEntry];
-          } else if (/\.bat$/i.test(entryPoint)) {
-            diagnosticFile = process.platform === 'win32' ? 'cmd.exe' : '/bin/sh';
-            diagnosticArgs = process.platform === 'win32'
-              ? ['/d', '/s', '/c', absEntry]
-              : ['-c', absEntry];
-          }
-          if (diagnosticFile) {
-            diagnosticOutput = await runDiagnosticProcess(
-              diagnosticFile,
-              diagnosticArgs,
-              { cwd: guardedProjectPath, timeoutMs: 15_000, signal: clientController.signal, maxOutputChars: 3000 },
-            );
-          }
-        }
+        // Never execute project-controlled scripts or entry points in the TagAI host process.
+        // Static inspection remains available until an OS-isolated execution broker is proven.
+        diagnosticOutput = 'Runtime execution skipped: project code is not run on the TagAI host. Use static findings below; isolated execution is not yet available.';
         const sourceCandidates = [
           { name: targetFile || entryPoint || 'project source', content: targetContent || (entryPoint ? readProjectText(guardedProjectPath, entryPoint, 100_000) : '') },
           ...((options?.projectFiles || []) as any[])
@@ -3844,7 +3811,7 @@ app.post('/api/chat', async (req: Request, res: Response) => {
         if (entryPoint && !targetContent) {
           const src = readProjectText(guardedProjectPath, entryPoint, 100_000).slice(0, 2000);
           diagnosticOutput = src
-            ? `Entry point source (${entryPoint}):\n\`\`\`\n${src}\n\`\`\`\n\nExecution output:\n\`\`\`\n${diagnosticOutput}\n\`\`\``
+            ? `Entry point source (${entryPoint}):\n\`\`\`\n${src}\n\`\`\`\n\nRuntime execution status:\n\`\`\`\n${diagnosticOutput}\n\`\`\``
             : `Execution output:\n\`\`\`\n${diagnosticOutput}\n\`\`\``;
         }
       } catch {

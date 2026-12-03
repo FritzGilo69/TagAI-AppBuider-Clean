@@ -250,3 +250,12 @@ test('chat endpoint accepts bounded base64 image data and forwards it to vision-
   assert.match(serverSource, /type: 'image_url'/);
   assert.match(serverSource, /Image recognition is currently supported/);
 });
+
+
+test('chat diagnostics never execute project-controlled scripts on the TagAI host', () => {
+  const diagnosticBlock = sliceBetween(serverSource, '// ── Diagnostic intent detection', '// Keep the prompt inside the local model');
+  assert.match(diagnosticBlock, /Runtime execution skipped: project code is not run on the TagAI host/);
+  assert.match(diagnosticBlock, /inspectSourceForBlankRender/);
+  assert.doesNotMatch(diagnosticBlock, /runDiagnosticProcess|execFile\(|spawn\(|npmCommand|diagnosticFile/);
+  assert.doesNotMatch(serverSource, /import \{ runDiagnosticProcess \} from '\.\/server\/diagnosticProcess\.ts'/);
+});
