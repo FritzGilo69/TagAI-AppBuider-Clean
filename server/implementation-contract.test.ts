@@ -107,7 +107,9 @@ test('legacy API-key settings save persists the managed active Ollama Cloud key'
 
 test('Ollama Cloud keys reject .env assignment injection characters', () => {
   const upsert = sliceBetween(serverSource, 'function upsertOllamaCloudKey', 'function clientOllamaCloudKey');
-  assert.match(upsert, /if \(!trimmed \|\| \/\[/);
+  assert.match(upsert, /const hasUnsafeKeyCharacter = Array\.from\(trimmed\)\.some/);
+  assert.match(upsert, /code < 0x20 \|\| code === 0x7f/);
+  assert.match(upsert, /if \(!trimmed \|\| hasUnsafeKeyCharacter\)/);
   assert.match(upsert, /line breaks, control characters, quotes, or backslashes/);
   assert.match(upsert, /syncOllamaCloudEnvKey\(activeKey\)/);
 });
@@ -237,7 +239,7 @@ test('source validation route uses the strict complete-batch validator and never
 });
 
 test('chat endpoint accepts bounded base64 image data and forwards it to vision-capable providers', () => {
-  assert.match(serverSource, /data:\(image\\\/(?:png\|jpeg\|webp\|gif)\);base64/);
+  assert.ok(serverSource.includes("rawImageDataUrl.match(/^data:(image\\/(?:png|jpeg|webp|gif));base64,"), 'only supported image data URLs are accepted');
   assert.match(serverSource, /inlineData: \{ mimeType: visionImage\.mimeType, data: visionImage\.base64 \}/);
   assert.match(serverSource, /images: \[visionImage\.base64\]/);
   assert.match(serverSource, /type: 'image_url'/);
