@@ -36,6 +36,10 @@ jobs:
       - name: Run semantic typecheck, lint, all tests and production build
         run: npm run verify:full
 
+      - name: Audit production dependency advisories
+        if: runner.os == 'Linux'
+        run: npm audit --omit=dev --audit-level=high
+
       - name: Build and validate Windows launcher package
         if: runner.os == 'Windows'
         run: npm run build:windows -- /noninteractive
