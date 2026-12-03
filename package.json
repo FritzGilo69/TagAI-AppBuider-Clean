@@ -27,7 +27,8 @@
     "prepare:deps:offline-bundle": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Prepare-Offline-Dependencies.ps1",
     "package:source": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Package-Source.ps1",
     "test:core": "node scripts/run-core-tests.mjs",
-    "ci:install": "node scripts/ci-install-with-fallback.mjs"
+    "ci:install": "node scripts/ci-install-with-fallback.mjs",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

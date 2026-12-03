@@ -136,3 +136,20 @@ TagAI starts in Demo mode automatically with a visible "Demo" chip in the top ri
 ## v1.5.0 caveats
 
 Cloud backup/import must be treated as unavailable. Do not mark files synced or advertise SHA-256 verification until a real provider integration transfers file bytes and verifies the received content. FreeLLM response buffering remains a known limitation; the adapter does not yet provide incremental UI token rendering.
+
+
+## Production browser smoke tests
+
+The GitHub Actions Ubuntu job installs a pinned Playwright test runner and Chromium
+after the production build, then runs the browser smoke suite:
+
+```powershell
+npm install --no-save --package-lock=false @playwright/test@1.56.1
+npx playwright install chromium
+npm run test:e2e
+```
+
+The suite launches the built application through TagAI's production preview server.
+It checks that the SPA renders, the health endpoint responds, and protected API
+routes reject requests without the per-session token. It does not replace full
+feature-by-feature UI workflows or real-provider/hardware tests.
