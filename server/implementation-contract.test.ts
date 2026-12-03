@@ -97,6 +97,14 @@ test('preview static-file route resolves the final file through the project guar
   assert.match(previewRoute, /resolveProjectTarget\(projectPath, path\.join\(requestedFile, 'index\.html'\)/);
 });
 
+test('legacy API-key settings save persists the managed active Ollama Cloud key', () => {
+  const route = sliceBetween(serverSource, "app.post('/api/settings/keys'", '// ─── Provider Multi-Key Store');
+  assert.match(route, /const activeOllamaCloudKey = resolveOllamaCloudApiKey\(\)/);
+  assert.match(route, /envMap\.set\('OLLAMA_API_KEY', activeOllamaCloudKey\)/);
+  assert.match(route, /envMap\.delete\('OLLAMA_API_KEY'\)/);
+  assert.ok(route.indexOf('const activeOllamaCloudKey') < route.indexOf('fs.writeFileSync(envPath'), 'the selected key must be applied before rebuilding .env');
+});
+
 test('Ollama Cloud keys reject .env assignment injection characters', () => {
   const upsert = sliceBetween(serverSource, 'function upsertOllamaCloudKey', 'function clientOllamaCloudKey');
   assert.match(upsert, /if \(!trimmed \|\| \/\[/);

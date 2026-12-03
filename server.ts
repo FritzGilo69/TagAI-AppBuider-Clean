@@ -7282,6 +7282,11 @@ app.post('/api/settings/keys', (req: Request, res: Response) => {
       entry.lastStatus = undefined;
       saveOllamaCloudKeyStore();
     }
+    // The managed key store is authoritative; never rewrite .env with a
+    // just-submitted secondary key while a different key remains active.
+    const activeOllamaCloudKey = resolveOllamaCloudApiKey();
+    if (activeOllamaCloudKey) envMap.set('OLLAMA_API_KEY', activeOllamaCloudKey);
+    else envMap.delete('OLLAMA_API_KEY');
 
     // Rebuild .env content
     const newEnvLines: string[] = [];
