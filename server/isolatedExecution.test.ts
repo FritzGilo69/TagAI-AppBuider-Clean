@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { buildBubblewrapArgs, copyIsolatedDependencies, createIsolatedProjectSnapshot, getIsolationUnavailableReason } from './isolatedExecution.ts';
+import { buildBubblewrapArgs, copyIsolatedDependencies, createIsolatedProjectSnapshot, getIsolationUnavailableReason, isOutputLimitError } from './isolatedExecution.ts';
 
 test('isolation capability fails closed outside Linux and without bubblewrap', () => {
   assert.match(getIsolationUnavailableReason('win32') || '', /No host execution fallback/);
@@ -112,4 +112,10 @@ test('project snapshot skips multiply-linked files to prevent host aliasing', (t
   } finally {
     fs.rmSync(parent, { recursive: true, force: true });
   }
+});
+
+test('isolated output-buffer overflow is classified separately from timeout', () => {
+  assert.equal(isOutputLimitError({ code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER', killed: true }), true);
+  assert.equal(isOutputLimitError({ code: 'ETIMEDOUT', killed: true }), false);
+  assert.equal(isOutputLimitError(new Error('ordinary failure')), false);
 });

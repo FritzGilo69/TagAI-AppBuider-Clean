@@ -240,6 +240,11 @@ export function copyIsolatedDependencies(sourceRoot: string, destinationRoot: st
   visit(root, destinationRoot);
 }
 
+export function isOutputLimitError(error: unknown): boolean {
+  return Boolean(error && typeof error === 'object' && 'code' in error &&
+    (error as { code?: unknown }).code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER');
+}
+
 function commandArgs(command: IsolatedCommand): string[] {
   if (command === 'test') return ['run', 'test'];
   if (command === 'build') return ['run', 'build'];
@@ -298,6 +303,9 @@ export async function runIsolatedProjectCommand(request: IsolatedExecutionReques
     } catch (error: any) {
       const output = String(error?.stdout || '') + String(error?.stderr || '');
       if (error?.code === 'ENOENT') throw new Error('The Linux isolation runtime could not be started. No host fallback was attempted.');
+      if (isOutputLimitError(error)) {
+        return { success: false, command: request.command, exitCode: null, output: output.slice(0, MAX_OUTPUT_BYTES), truncated: true, durationMs: Date.now() - started, backend: 'linux-bubblewrap' };
+      }
       if (error?.killed || error?.signal === 'SIGKILL') throw new Error(`Isolated project command exceeded its ${timeoutMs} ms time limit or was terminated.`);
       return { success: false, command: request.command, exitCode: typeof error?.code === 'number' ? error.code : null, output: output.slice(0, MAX_OUTPUT_BYTES), truncated: output.length > MAX_OUTPUT_BYTES, durationMs: Date.now() - started, backend: 'linux-bubblewrap' };
     }
