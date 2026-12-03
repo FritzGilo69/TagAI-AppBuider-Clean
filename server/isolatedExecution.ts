@@ -153,49 +153,52 @@ function openRegularFileUnderRoot(rootFd: number, relativePath: string, rootDevi
 export function createIsolatedProjectSnapshot(sourceRoot: string, destinationRoot: string): CopyBudget {
   const suppliedRootStat = fs.lstatSync(sourceRoot);
   if (!suppliedRootStat.isDirectory() || suppliedRootStat.isSymbolicLink()) throw new Error('Project root must be a regular directory.');
-  const root = fs.realpathSync.native(sourceRoot);
-  const rootStat = fs.lstatSync(root);
-  if (!rootStat.isDirectory() || rootStat.isSymbolicLink()) throw new Error('Project root must be a regular directory.');
   fs.mkdirSync(destinationRoot, { recursive: false, mode: 0o700 });
   const budget: CopyBudget = { files: 0, bytes: 0, entries: 0 };
 
   if (process.platform === 'linux') {
     const directoryFlags = fs.constants.O_RDONLY | (fs.constants.O_DIRECTORY || 0) | (fs.constants.O_NOFOLLOW || 0);
-    const rootFd = fs.openSync(root, directoryFlags);
-    const rootDevice = fs.fstatSync(rootFd).dev;
-    const visitFd = (directoryFd: number, destinationDir: string, relativeDir = '') => {
-      const anchoredPath = `/proc/self/fd/${directoryFd}`;
-      for (const entry of fs.readdirSync(anchoredPath, { withFileTypes: true })) {
-        if (++budget.entries > MAX_SNAPSHOT_ENTRIES) throw new Error('Project snapshot exceeds the configured entry limit.');
-        const relative = relativeDir ? path.join(relativeDir, entry.name) : entry.name;
-        if (entry.isSymbolicLink() || isExcluded(relative, entry.name, entry.isDirectory())) continue;
-        const source = path.join(anchoredPath, entry.name);
-        const destination = path.join(destinationDir, entry.name);
-        if (entry.isDirectory()) {
-          let childFd: number;
-          try { childFd = fs.openSync(source, directoryFlags); }
-          catch (error: any) {
-            if (error?.code === 'ELOOP' || error?.code === 'ENOTDIR' || error?.code === 'ENOENT') continue;
-            throw error;
+    // Open the supplied root itself without following a final-component symlink.
+    // Traversal remains anchored to this descriptor even if the path is renamed.
+    const rootFd = fs.openSync(sourceRoot, directoryFlags);
+    try {
+      const rootStat = fs.fstatSync(rootFd);
+      if (!rootStat.isDirectory()) throw new Error('Project root must be a regular directory.');
+      const rootDevice = rootStat.dev;
+      const visitFd = (directoryFd: number, destinationDir: string, relativeDir = '') => {
+        const anchoredPath = `/proc/self/fd/${directoryFd}`;
+        for (const entry of fs.readdirSync(anchoredPath, { withFileTypes: true })) {
+          if (++budget.entries > MAX_SNAPSHOT_ENTRIES) throw new Error('Project snapshot exceeds the configured entry limit.');
+          const relative = relativeDir ? path.join(relativeDir, entry.name) : entry.name;
+          if (entry.isSymbolicLink() || isExcluded(relative, entry.name, entry.isDirectory())) continue;
+          const source = path.join(anchoredPath, entry.name);
+          const destination = path.join(destinationDir, entry.name);
+          if (entry.isDirectory()) {
+            let childFd: number;
+            try { childFd = fs.openSync(source, directoryFlags); }
+            catch (error: any) {
+              if (error?.code === 'ELOOP' || error?.code === 'ENOTDIR' || error?.code === 'ENOENT') continue;
+              throw error;
+            }
+            try {
+              const childStat = fs.fstatSync(childFd);
+              if (!childStat.isDirectory() || childStat.dev !== rootDevice) continue;
+              fs.mkdirSync(destination, { mode: 0o700 });
+              visitFd(childFd, destination, relative);
+            } finally { fs.closeSync(childFd); }
+          } else if (entry.isFile()) {
+            copyRegularFileNoFollow(source, destination, budget, rootDevice);
           }
-          try {
-            const childStat = fs.fstatSync(childFd);
-            if (!childStat.isDirectory() || childStat.dev !== rootDevice) continue;
-            fs.mkdirSync(destination, { mode: 0o700 });
-            visitFd(childFd, destination, relative);
-          } finally { fs.closeSync(childFd); }
-        } else if (entry.isFile()) {
-          copyRegularFileNoFollow(source, destination, budget, rootDevice);
         }
-      }
-    };
-    try { visitFd(rootFd, destinationRoot); }
-    finally { fs.closeSync(rootFd); }
-    return budget;
+      };
+      visitFd(rootFd, destinationRoot);
+      return budget;
+    } finally { fs.closeSync(rootFd); }
   }
 
   // Non-Linux fallback is retained for cross-platform unit tests only. The
   // execution entry point is Linux-only and never uses this traversal on Windows.
+  const root = fs.realpathSync.native(sourceRoot);
   const visit = (sourceDir: string, destinationDir: string, relativeDir = '') => {
     const currentReal = fs.realpathSync.native(sourceDir);
     if (!withinDirectory(root, currentReal) || fs.lstatSync(sourceDir).isSymbolicLink()) {
