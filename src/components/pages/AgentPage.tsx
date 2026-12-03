@@ -197,7 +197,7 @@ export const AgentPage: React.FC = () => {
     const projectId = `agent-${Date.now().toString(36)}`;
     let checkpointId = '';
     let changedFiles = 0;
-        let executedActions = 0;
+    let executedActions = 0;
     let lastToolSucceeded = true;
     const log: string[] = [];
     const appendLog = (line: string) => {
@@ -267,7 +267,7 @@ export const AgentPage: React.FC = () => {
         const result = await callTool(action.tool, action.input);
         executedActions += 1;
         lastToolSucceeded = result.success !== false;
-        if (action.tool === 'write_file' && result.success === true) { changedFiles += 1; verified = false; }
+        if (action.tool === 'write_file' && result.success === true) changedFiles += 1;
         let compactResult = '';
         if (action.tool === 'read_file') {
           const content = String(result.content || '');
@@ -284,7 +284,7 @@ export const AgentPage: React.FC = () => {
         if (action.tool === 'write_file') appendLog(`Wrote ${action.input.path}; recovery checkpoint remains available.`);
         if (history.length > 10000) history = history.slice(-8000);
       }
-      if (!finalSummary) throw new Error('The 3B agent reached its eight-action limit without completing and verifying the task. Changes will be rolled back.');
+      if (!finalSummary) throw new Error('The 3B agent reached its eight-action limit without completing the task. Changes will be rolled back.');
       setPlannerStatus(`Agent finished: ${changedFiles} file write(s). Automated verification was not run because project execution is disabled until an OS-level sandbox is available. Checkpoint ${checkpointId} retained.`);
       setConversation((prev) => [...prev, { id: `a-${Date.now()}`, chatId: 'agent', sender: 'assistant', text: `${finalSummary}\n\nAutomated checks were not run. Run typecheck, tests and build manually in a trusted terminal.\n\nActions performed: ${log.join('\n')}\n\nRecovery checkpoint: ${checkpointId}`, timestamp: 'Just now', modelName, provider: modelProvider }]);
       setSteps((prev) => prev.map((step) => ({ ...step, status: 'completed' })));
