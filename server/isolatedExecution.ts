@@ -99,7 +99,7 @@ function getLinuxMountId(fd: number): number {
   let info: string;
   try { info = fs.readFileSync(`/proc/self/fdinfo/${fd}`, 'utf8'); }
   catch { throw new Error('Unable to verify Linux mount boundary for isolated snapshot.'); }
-  const match = /^mnt_id:\\s*(\\d+)$/m.exec(info);
+  const match = /^mnt_id:\s*(\d+)$/m.exec(info);
   const mountId = match ? Number(match[1]) : NaN;
   if (!Number.isSafeInteger(mountId) || mountId <= 0) throw new Error('Unable to verify Linux mount boundary for isolated snapshot.');
   return mountId;
@@ -109,6 +109,7 @@ function copyOpenedRegularFile(input: number, destination: string, budget: CopyB
   let output: number | undefined;
   try {
     const stat = fs.fstatSync(input);
+    if (expectedMountId !== undefined && getLinuxMountId(input) !== expectedMountId) return;
     if (!stat.isFile() || stat.nlink > 1) return;
     if (++budget.files > MAX_SNAPSHOT_FILES || (budget.bytes += stat.size) > MAX_SNAPSHOT_BYTES) throw new Error('Project and dependency snapshot exceeds the configured file or size limit.');
     output = fs.openSync(destination, fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_WRONLY, 0o600);
@@ -279,10 +280,13 @@ export function copyIsolatedDependencies(sourceRoot: string, destinationRoot: st
   }
 
   const directoryFlags = fs.constants.O_RDONLY | (fs.constants.O_DIRECTORY || 0) | (fs.constants.O_NOFOLLOW || 0);
-  const rootFd = fs.openSync(root, directoryFlags);
+  const rootFd = fs.openSync(sourceRoot, directoryFlags);
   const rootStat = fs.fstatSync(rootFd);
   if (!rootStat.isDirectory()) { fs.closeSync(rootFd); throw new Error('The project dependency directory must be a regular directory.'); }
   const rootDevice = rootStat.dev;
+  const rootMountId = getLinuxMountId(rootFd);
+  const anchoredRoot = fs.realpathSync.native(`/proc/self/fd/${rootFd}`);
+  root = anchoredRoot;
   const visit = (directoryFd: number, destinationDir: string) => {
     const anchored = `/proc/self/fd/${directoryFd}`;
     fs.mkdirSync(destinationDir, { recursive: false, mode: 0o700 });
@@ -309,7 +313,7 @@ export function copyIsolatedDependencies(sourceRoot: string, destinationRoot: st
         let canonical: string;
         try { canonical = fs.realpathSync.native(source); } catch { continue; }
         if (!withinDirectory(root, canonical)) continue;
-        const fileFd = openRegularFileUnderRoot(rootFd, path.relative(root, canonical), rootDevice);
+        const fileFd = openRegularFileUnderRoot(rootFd, path.relative(root, canonical), rootDevice, rootMountId);
         if (fileFd === null) continue;
         try { copyOpenedRegularFile(fileFd, destination, budget, rootMountId); } finally { fs.closeSync(fileFd); }
       }
