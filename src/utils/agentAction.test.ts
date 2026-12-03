@@ -16,8 +16,8 @@ test('agent action parser rejects arbitrary tools, malformed JSON, and unsafe wr
   assert.throws(() => parseAgentActionResponse('x'.repeat(24_001)), /24 KB safety limit/);
 });
 
-test('agent action parser validates verification command allowlist', () => {
-  assert.throws(() => parseAgentActionResponse('{"tool":"run_check","input":{"check":"install"}}'), /only supports/);
+test('agent action parser rejects run_check until sandboxed execution is implemented', () => {
+  assert.throws(() => parseAgentActionResponse('{"tool":"run_check","input":{"check":"test"}}'), /not in TagAI/);
 });
 
 

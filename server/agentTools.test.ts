@@ -53,12 +53,12 @@ test('Auto mode writes source files through the transactional writer', async () 
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
-test('run_check rejects arbitrary checks and npm scripts are never invoked', async () => {
+test('run_check is disabled because project-controlled tooling is not sandboxed', async () => {
   const root = makeProject();
   try {
     fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ scripts: { test: 'echo SHOULD_NOT_RUN' } }));
-    await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'run_check', input: { check: 'postinstall' } }), /Only typecheck, lint, test, and build/);
-    await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'run_check', input: { check: 'test' } }), /local test tool is not installed/);
+    await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'run_check' as any, input: { check: 'postinstall' } }), /disabled until TagAI provides an OS-level sandbox/);
+    await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'run_check' as any, input: { check: 'test' } }), /disabled until TagAI provides an OS-level sandbox/);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -103,7 +103,7 @@ test('run_check rejects a symlinked package manifest', async () => {
   try {
     fs.writeFileSync(path.join(outside, 'package.json'), JSON.stringify({ scripts: { test: 'echo unsafe' } }));
     fs.symlinkSync(path.join(outside, 'package.json'), path.join(root, 'package.json'));
-    await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'run_check', input: { check: 'test' } }), /safe package.json/);
+    await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'run_check' as any, input: { check: 'test' } }), /disabled until TagAI provides an OS-level sandbox/);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
     fs.rmSync(outside, { recursive: true, force: true });

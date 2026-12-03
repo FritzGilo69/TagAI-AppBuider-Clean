@@ -1,9 +1,9 @@
-export type AgentActionTool = 'list_files' | 'read_file' | 'search_text' | 'write_file' | 'run_check' | 'git_status' | 'git_diff' | 'git_log' | 'rag_index' | 'rag_search';
+export type AgentActionTool = 'list_files' | 'read_file' | 'search_text' | 'write_file' | 'git_status' | 'git_diff' | 'git_log' | 'rag_index' | 'rag_search';
 export type ParsedAgentAction =
   | { done: true; summary: string }
   | { done: false; tool: AgentActionTool; reason: string; input: Record<string, string> };
 
-const ALLOWED_TOOLS = new Set<AgentActionTool>(['list_files', 'read_file', 'search_text', 'write_file', 'run_check', 'git_status', 'git_diff', 'git_log', 'rag_index', 'rag_search']);
+const ALLOWED_TOOLS = new Set<AgentActionTool>(['list_files', 'read_file', 'search_text', 'write_file', 'git_status', 'git_diff', 'git_log', 'rag_index', 'rag_search']);
 
 /** Parse one bounded action from a small model; server-side tools revalidate every argument. */
 export function parseAgentActionResponse(rawResponse: string): ParsedAgentAction {
@@ -33,7 +33,6 @@ export function parseAgentActionResponse(rawResponse: string): ParsedAgentAction
     if (!input.path || input.path.length > 500 || typeof input.content !== 'string') throw new Error('write_file requires a relative path and string content.');
     if (new TextEncoder().encode(input.content).byteLength > 512 * 1024) throw new Error('The requested file content exceeds 512 KB.');
   }
-  if (parsed.tool === 'run_check' && !['typecheck', 'lint', 'test', 'build'].includes(input.check || '')) throw new Error('run_check only supports typecheck, lint, test, or build.');
   return {
     done: false,
     tool: parsed.tool,

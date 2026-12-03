@@ -18,3 +18,5 @@ Per Stage 1 rules, any API limits, exact provider rate bounds, or unverified env
 - Local project inventory is not a cloud backup. Real sync requires provider OAuth, byte transfer, authenticated storage, SHA-256 verification, and restore tests.
 - FreeLLM adapter calls now have a bounded 120-second timeout. The current chat adapter still buffers SSE into the existing workspace JSON response; token-by-token UI streaming is not implemented.
 - Symlink traversal outside an opened project is rejected by the write-root guard.
+
+- Agent automated checks (`run_check`) are intentionally disabled: invoking project test files, build tools, or configuration without an OS-level sandbox can execute project-controlled code with TagAI's privileges. Manual verification in a trusted terminal is required until an isolated runner is implemented and tested.

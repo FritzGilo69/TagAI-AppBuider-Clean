@@ -9,7 +9,7 @@ import { indexProjectKnowledge, searchProjectKnowledge } from './localRag.ts';
 const execFileAsync = promisify(execFile);
 
 export type AgentPermissionMode = 'Ask' | 'Plan' | 'Auto';
-export type AgentToolName = 'list_files' | 'read_file' | 'search_text' | 'write_file' | 'run_check' | 'git_status' | 'git_diff' | 'git_log' | 'rag_index' | 'rag_search';
+export type AgentToolName = 'list_files' | 'read_file' | 'search_text' | 'write_file' | 'git_status' | 'git_diff' | 'git_log' | 'rag_index' | 'rag_search';
 export interface AgentToolRequest {
   projectPath: string;
   mode: AgentPermissionMode;
@@ -23,7 +23,6 @@ const MAX_READ_BYTES = 256 * 1024;
 const MAX_SEARCH_FILES = 250;
 const MAX_SEARCH_RESULTS = 80;
 const SKIP_DIRS = new Set(['node_modules', '.git', '.next', 'dist', 'build', 'coverage', '.tagai', '.ssh', '.aws', '.azure', '.gnupg', '.kube', '.docker']);
-const ALLOWED_CHECKS = new Set(['typecheck', 'lint', 'test', 'build']);
 const TEXT_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.json', '.md', '.css', '.html', '.py', '.yml', '.yaml', '.toml', '.txt', '.sh', '.ps1', '.bat', '.example']);
 
 function requirePermission(mode: AgentPermissionMode, approved: boolean): void {
@@ -86,6 +85,7 @@ function walkFiles(root: string, maxFiles = MAX_SEARCH_FILES): string[] {
 
 export async function executeAgentTool(request: AgentToolRequest): Promise<Record<string, unknown>> {
   if (!request || typeof request.projectPath !== 'string' || !request.projectPath.trim()) throw new Error('A selected project path is required.');
+  if ((request.tool as string) === 'run_check') throw new Error('Automated project checks are disabled until TagAI provides an OS-level sandbox. Run checks manually in a trusted terminal.');
   requirePermission(request.mode, request.approved === true);
   const root = getProjectRoot(request.projectPath);
   const input = request.input || {};
@@ -182,65 +182,6 @@ export async function executeAgentTool(request: AgentToolRequest): Promise<Recor
   if (request.tool === 'rag_index') return { tool: request.tool, ...(await indexProjectKnowledge(root)) };
   if (request.tool === 'rag_search') return { tool: request.tool, ...(await searchProjectKnowledge(root, String(input.query || ''), { topK: Number(input.topK) || 5 })) };
 
-  if (request.tool === 'run_check') {
-    const check = String(input.check || '').toLowerCase();
-    if (!ALLOWED_CHECKS.has(check)) throw new Error('Only typecheck, lint, test, and build checks are available. Arbitrary commands are disabled.');
-    const packageGuard = resolveProjectTarget(root, 'package.json', { allowMissing: false });
-    if ('status' in packageGuard) throw new Error('The selected project has no safe package.json.');
-    if (!fs.lstatSync(packageGuard.absolute).isFile()) throw new Error('The project package.json must be a regular file.');
-    const pkg = JSON.parse(fs.readFileSync(packageGuard.absolute, 'utf8'));
-    const scriptNames: Record<string, string> = { typecheck: 'typecheck', lint: 'lint', test: 'test', build: 'build' };
-    if (!pkg?.scripts || typeof pkg.scripts[scriptNames[check]] !== 'string') throw new Error(`The project does not define an npm ${check} script.`);
-    // Do not invoke npm run: package scripts can contain arbitrary shell commands.
-    // Call the known local tool entrypoints directly instead.
-    const nodeModules = path.join(root, 'node_modules');
-    const entrypoints: Record<string, { file: string; args: string[] }> = {
-      typecheck: { file: path.join(nodeModules, 'typescript', 'bin', 'tsc'), args: ['--noEmit'] },
-      lint: { file: path.join(nodeModules, 'eslint', 'bin', 'eslint.js'), args: ['.'] },
-      test: { file: path.join(nodeModules, 'tsx', 'dist', 'cli.mjs'), args: ['--test', ...collectAgentTestFiles(root).filter((file) => file.endsWith('.test.ts'))] },
-      build: { file: path.join(nodeModules, 'vite', 'bin', 'vite.js'), args: ['build'] },
-    };
-    const entry = entrypoints[check];
-    if (!entry) throw new Error('Unsupported verification command.');
-    const relativeEntry = path.relative(root, entry.file);
-    const entryGuard = resolveProjectTarget(root, relativeEntry, { allowMissing: false });
-    if ('status' in entryGuard || !fs.lstatSync(entryGuard.absolute).isFile()) throw new Error(`The local ${check} tool is not installed as a regular project file. Install dependencies before running checks.`);
-    try {
-      const result = await execFileAsync(process.execPath, [entryGuard.absolute, ...entry.args], {
-        cwd: root, timeout: 180_000, maxBuffer: 4 * 1024 * 1024, windowsHide: true,
-        env: { ...process.env, CI: '1', FORCE_COLOR: '0' },
-        signal: request.signal,
-      });
-      let stdout = String(result.stdout || '');
-      let stderr = String(result.stderr || '');
-      // npm test runs the TypeScript suite through tsx, then runs the plain
-      // Node.js script suite separately. Keep the Agent's Test action aligned.
-      if (check === 'test') {
-        const scriptTests = collectAgentTestFiles(root)
-          .filter((file) => file.endsWith('.test.mjs'))
-          .map((file) => {
-            const relative = path.relative(root, file);
-            const guarded = resolveProjectTarget(root, relative, { allowMissing: false });
-            if ('status' in guarded || !fs.lstatSync(guarded.absolute).isFile()) {
-              throw new Error(`A script test is not a safe regular project file: ${relative}`);
-            }
-            return guarded.absolute;
-          });
-        if (scriptTests.length) {
-          const scriptsResult = await execFileAsync(process.execPath, ['--test', ...scriptTests], {
-            cwd: root, timeout: 180_000, maxBuffer: 4 * 1024 * 1024, windowsHide: true,
-            env: { ...process.env, CI: '1', FORCE_COLOR: '0' },
-            signal: request.signal,
-          });
-          stdout += `\\n--- Script regression tests (node --test) ---\\n${String(scriptsResult.stdout || '')}`;
-          stderr += String(scriptsResult.stderr || '');
-        }
-      }
-      return { tool: request.tool, success: true, check, exitCode: 0, stdout: stdout.slice(-40_000), stderr: stderr.slice(-20_000) };
-    } catch (error: any) {
-      return { tool: request.tool, success: false, check, exitCode: typeof error?.code === 'number' ? error.code : null, timedOut: error?.killed === true || error?.signal === 'SIGTERM', stdout: String(error?.stdout || '').slice(-40_000), stderr: String(error?.stderr || error?.message || '').slice(-20_000) };
-    }
-  }
 
   throw new Error('Unsupported agent tool.');
 }

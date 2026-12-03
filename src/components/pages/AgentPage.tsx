@@ -197,8 +197,7 @@ export const AgentPage: React.FC = () => {
     const projectId = `agent-${Date.now().toString(36)}`;
     let checkpointId = '';
     let changedFiles = 0;
-    let verified = false;
-    let executedActions = 0;
+        let executedActions = 0;
     let lastToolSucceeded = true;
     const log: string[] = [];
     const appendLog = (line: string) => {
@@ -252,18 +251,13 @@ export const AgentPage: React.FC = () => {
       let finalSummary = '';
       for (let turn = 0; turn < 8; turn += 1) {
         setPlannerStatus(`3B agent action ${turn + 1}/8 — deciding the next bounded tool call...`);
-        const prompt = `You are TagAI's 3B coding agent operating inside one selected project. You must take exactly ONE next action per response, then wait for its result in the next turn. Never claim a tool ran unless its result appears in the history. Use only these tools: list_files, read_file, search_text, write_file, run_check, git_status, git_diff, git_log, rag_index, rag_search. Git tools are read-only: git_status {}, git_diff {}, git_log {}. Local semantic search tools: rag_index {} builds or refreshes the private project index using loopback Ollama embeddings; rag_search {query, topK?} retrieves matching indexed chunks. Input shapes: list_files {}; read_file {path, startLine?, lineCount?}; search_text {query}; write_file {path, content}; run_check {check: typecheck|test|build|lint}; git_status {}; git_diff {}; git_log {}; rag_index {}; rag_search {query, topK?}. RAG requires an installed Ollama embedding model (default nomic-embed-text); index data stays in the project .tagai folder. Use Git tools to inspect changes and history; never attempt push, commit, reset, checkout, or other Git mutations. All input values must be strings. read_file supports line windows; use nextStartLine to inspect later sections. No shell, no network, no package installation, no secrets, no path traversal, no deleting files. Prefer inspecting before editing. Make minimal, targeted changes. After any write_file action, you MUST run_check with typecheck or test or build and address failures before declaring done. If no safe useful action remains, return done=true and explain. Return one JSON object only, no markdown: {"done":false,"tool":"read_file","reason":"...","input":{"path":"src/App.tsx"}} OR {"done":true,"summary":"..."}. Tool inputs must be strings.\n\nMISSION:\n${lastMission.slice(0, 2500)}${lastMission.length > 2500 ? '\n[Mission text truncated to fit the selected small-model context.]' : ''}\n\nAPPROVED PLAN:\n${steps.map((step) => `${step.stepNumber}. ${step.title}: ${step.description.slice(0, 260)}`).join('\n')}\n\nEXECUTION HISTORY AND TOOL RESULTS:\n${history.slice(-8000)}\n\nIf a write_file action occurred after the last successful run_check, choose run_check now.`;
+        const prompt = `You are TagAI's 3B coding agent operating inside one selected project. You must take exactly ONE next action per response, then wait for its result in the next turn. Never claim a tool ran unless its result appears in the history. Use only these tools: list_files, read_file, search_text, write_file, git_status, git_diff, git_log, rag_index, rag_search. Git tools are read-only: git_status {}, git_diff {}, git_log {}. Local semantic search tools: rag_index {} builds or refreshes the private project index using loopback Ollama embeddings; rag_search {query, topK?} retrieves matching indexed chunks. Input shapes: list_files {}; read_file {path, startLine?, lineCount?}; search_text {query}; write_file {path, content}; git_status {}; git_diff {}; git_log {}; rag_index {}; rag_search {query, topK?}. RAG requires an installed Ollama embedding model (default nomic-embed-text); index data stays in the project .tagai folder. Use Git tools to inspect changes and history; never attempt push, commit, reset, checkout, or other Git mutations. All input values must be strings. read_file supports line windows; use nextStartLine to inspect later sections. No shell, no network, no package installation, no secrets, no path traversal, no deleting files. Prefer inspecting before editing. Make minimal, targeted changes. Do not claim that automated checks ran; TagAI disables project execution until an OS-level sandbox is available. After edits, tell the user to run checks manually in a trusted terminal. If no safe useful action remains, return done=true and explain. Return one JSON object only, no markdown: {"done":false,"tool":"read_file","reason":"...","input":{"path":"src/App.tsx"}} OR {"done":true,"summary":"..."}. Tool inputs must be strings.\n\nMISSION:\n${lastMission.slice(0, 2500)}${lastMission.length > 2500 ? '\n[Mission text truncated to fit the selected small-model context.]' : ''}\n\nAPPROVED PLAN:\n${steps.map((step) => `${step.stepNumber}. ${step.title}: ${step.description.slice(0, 260)}`).join('\n')}\n\nEXECUTION HISTORY AND TOOL RESULTS:\n${history.slice(-8000)}\n\nIf a write_file action occurred, inspect the final diff and report that verification remains outstanding.`;
         const raw = await requestModel(prompt);
         const action = parseAgentActionResponse(raw);
         if (action.done) {
           if (executedActions === 0 || !lastToolSucceeded) {
             history += `\nAgent attempted to finish without a successful tool action or immediately after a failed tool. It must inspect or recover before completion.`;
             appendLog('Completion rejected: no successful action was recorded after the last failure.');
-            continue;
-          }
-          if (changedFiles > 0 && !verified) {
-            history += `\nAgent attempted to finish early. It must run a successful verification command before completion.`;
-            appendLog('Completion rejected: changes have not passed a verification check.');
             continue;
           }
           finalSummary = action.summary;
@@ -274,7 +268,6 @@ export const AgentPage: React.FC = () => {
         executedActions += 1;
         lastToolSucceeded = result.success !== false;
         if (action.tool === 'write_file' && result.success === true) { changedFiles += 1; verified = false; }
-        if (action.tool === 'run_check' && result.success === true && ['typecheck', 'test', 'build'].includes(String(result.check))) verified = true;
         let compactResult = '';
         if (action.tool === 'read_file') {
           const content = String(result.content || '');
@@ -287,14 +280,13 @@ export const AgentPage: React.FC = () => {
           compactResult = JSON.stringify({ ...result, stdout: String(result.stdout || '').slice(-3000), stderr: String(result.stderr || '').slice(-2000) }).slice(0, 5500);
         }
         history += `\n\nACTION ${turn + 1}: ${action.tool}\nINPUT: ${JSON.stringify(action.input)}\nRESULT: ${compactResult}`;
-        appendLog(`${result.success === false ? 'FAILED' : 'OK'}: ${action.tool}${action.tool === 'run_check' ? ` (${String(result.check)})` : ''}`);
+        appendLog(`${result.success === false ? 'FAILED' : 'OK'}: ${action.tool}`);
         if (action.tool === 'write_file') appendLog(`Wrote ${action.input.path}; recovery checkpoint remains available.`);
-        if (action.tool === 'run_check' && result.success === false) appendLog(`Verification failed; the model may attempt a repair. ${String(result.stderr || '').slice(0, 500)}`);
         if (history.length > 10000) history = history.slice(-8000);
       }
       if (!finalSummary) throw new Error('The 3B agent reached its eight-action limit without completing and verifying the task. Changes will be rolled back.');
-      setPlannerStatus(`Agent finished: ${changedFiles} file write(s), ${verified ? 'verification passed' : 'no code changes requiring verification'}. Checkpoint ${checkpointId} retained.`);
-      setConversation((prev) => [...prev, { id: `a-${Date.now()}`, chatId: 'agent', sender: 'assistant', text: `${finalSummary}\n\nActions performed: ${log.join('\n')}\n\nRecovery checkpoint: ${checkpointId}`, timestamp: 'Just now', modelName, provider: modelProvider }]);
+      setPlannerStatus(`Agent finished: ${changedFiles} file write(s). Automated verification was not run because project execution is disabled until an OS-level sandbox is available. Checkpoint ${checkpointId} retained.`);
+      setConversation((prev) => [...prev, { id: `a-${Date.now()}`, chatId: 'agent', sender: 'assistant', text: `${finalSummary}\n\nAutomated checks were not run. Run typecheck, tests and build manually in a trusted terminal.\n\nActions performed: ${log.join('\n')}\n\nRecovery checkpoint: ${checkpointId}`, timestamp: 'Just now', modelName, provider: modelProvider }]);
       setSteps((prev) => prev.map((step) => ({ ...step, status: 'completed' })));
     } catch (error: any) {
       const reason = error?.name === 'AbortError' ? 'Agent run was stopped.' : error?.message || 'Agent execution failed.';
@@ -320,7 +312,7 @@ export const AgentPage: React.FC = () => {
   };
 
 
-  const runAgentTool = async (tool: 'list_files' | 'run_check', input: Record<string, unknown> = {}) => {
+  const runAgentTool = async (tool: 'list_files') => {
     if (toolBusy || isRunning) return;
     if (!currentProjectPath) { setToolOutput('Open a project before using agent tools.'); return; }
     if (permissionMode === 'Plan') { setToolOutput('Plan mode is read-only and cannot execute tools. Switch to Ask or Auto.'); return; }
@@ -336,8 +328,6 @@ export const AgentPage: React.FC = () => {
       if (tool === 'list_files') {
         const files = Array.isArray(payload.files) ? payload.files : [];
         setToolOutput(`Inspected ${files.length} project files${payload.truncated ? ' (list truncated)' : ''}.\n\n${files.join('\n')}`);
-      } else {
-        setToolOutput(`${payload.success ? 'PASSED' : 'FAILED'}: ${String(payload.check || input.check)}\nExit code: ${String(payload.exitCode)}\n\n${String(payload.stdout || '')}\n${String(payload.stderr || '')}`.trim());
       }
     } catch (error: any) { setToolOutput(error?.message || 'Agent tool failed.'); }
     finally { setToolBusy(false); }
@@ -545,13 +535,10 @@ export const AgentPage: React.FC = () => {
               {!localThreeB ? 'No available local 3B text model found. Install/enable one in Model Hub; larger models will not be selected automatically.' : plannerStatus}
             </div>
             <div className="text-[10px] text-[var(--muted)]">
-              Server-enforced tools are available for project inspection, bounded edits and fixed verification commands. Plan is read-only; Ask requires explicit button approval; Auto enables the 3B tool loop.
+              Server-enforced tools provide project-scoped inspection and bounded edits. Automated project execution is disabled until an OS-level sandbox is available. Plan is read-only; Ask requires explicit button approval; Auto enables the 3B tool loop.
             </div>
             <div className="flex flex-wrap gap-1.5">
               <button type="button" disabled={toolBusy || isRunning || !currentProjectPath || permissionMode === 'Plan'} onClick={() => runAgentTool('list_files')} className="px-2 py-1 rounded border border-[var(--border)] text-[10px] disabled:opacity-40">Inspect files</button>
-              <button type="button" disabled={toolBusy || isRunning || !currentProjectPath || permissionMode === 'Plan'} onClick={() => runAgentTool('run_check', { check: 'test' })} className="px-2 py-1 rounded border border-[var(--border)] text-[10px] disabled:opacity-40">Run tests</button>
-              <button type="button" disabled={toolBusy || isRunning || !currentProjectPath || permissionMode === 'Plan'} onClick={() => runAgentTool('run_check', { check: 'typecheck' })} className="px-2 py-1 rounded border border-[var(--border)] text-[10px] disabled:opacity-40">Typecheck</button>
-              <button type="button" disabled={toolBusy || isRunning || !currentProjectPath || permissionMode === 'Plan'} onClick={() => runAgentTool('run_check', { check: 'build' })} className="px-2 py-1 rounded border border-[var(--border)] text-[10px] disabled:opacity-40">Build</button>
             </div>
             {!currentProjectPath && <div className="text-[10px] text-[var(--warning)]">Open a project to enable tools.</div>}
             {steps.length > 0 && <button type="button" disabled={toolBusy || isRunning || !currentProjectPath || permissionMode !== 'Auto'} onClick={handleExecuteMission} className="w-full px-2.5 py-2 rounded bg-[var(--accent)] text-[var(--accent-contrast)] text-[11px] font-semibold disabled:opacity-40">{isRunning ? 'Agent running...' : 'Execute plan with 3B (Auto)'}</button>}
@@ -619,7 +606,7 @@ export const AgentPage: React.FC = () => {
           <Shield className="w-4 h-4 text-[var(--accent)] flex-shrink-0" />
           <div className="leading-tight">
             <div className="font-semibold text-[var(--text)]">Restricted agent tools</div>
-            <div className="text-[10px]">Project-scoped inspection, bounded text edits and fixed checks. Writes require a recovery checkpoint; arbitrary shell execution is disabled. Checks may execute project test/config code, so use Auto only on trusted projects.</div>
+            <div className="text-[10px]">Project-scoped inspection and bounded text edits. Writes require a recovery checkpoint. Project commands and test/config code are not executed; automated checks remain disabled until OS-level isolation is implemented.</div>
           </div>
         </div>
       </aside>
