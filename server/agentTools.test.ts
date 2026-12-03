@@ -151,7 +151,7 @@ test('agent test check inventory includes the repository script-test suite', () 
     fs.writeFileSync(path.join(root, 'src', 'app.test.ts'), 'import test from "node:test";');
     fs.writeFileSync(path.join(root, 'root.test.ts'), 'import test from "node:test";');
     const files = collectAgentTestFiles(root).map((file) => path.relative(root, file).split(path.sep).join('/'));
-    assert.deepEqual(files.sort(), ['scripts/offline.test.mjs', 'server/server.test.ts', 'src/utils/agent.test.ts', 'src/app.test.ts'].filter((file) => files.includes(file)).sort());
+    assert.deepEqual(files.sort(), ['scripts/offline.test.mjs', 'server/agentTools.test.ts', 'server/server.test.ts', 'src/app.test.ts'].sort());
     assert.ok(files.includes('scripts/offline.test.mjs'), 'script regression tests must not be silently skipped');
     assert.ok(files.includes('server/server.test.ts'));
     assert.ok(files.includes('src/app.test.ts'));
