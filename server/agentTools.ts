@@ -143,7 +143,7 @@ export async function executeAgentTool(request: AgentToolRequest): Promise<Recor
     const entrypoints: Record<string, { file: string; args: string[] }> = {
       typecheck: { file: path.join(nodeModules, 'typescript', 'bin', 'tsc'), args: ['--noEmit'] },
       lint: { file: path.join(nodeModules, 'eslint', 'bin', 'eslint.js'), args: ['.'] },
-      test: { file: path.join(nodeModules, 'tsx', 'dist', 'cli.mjs'), args: ['--test', ...collectAgentTestFiles(root)] },
+      test: { file: path.join(nodeModules, 'tsx', 'dist', 'cli.mjs'), args: ['--test', ...collectAgentTestFiles(root).filter((file) => file.endsWith('.test.ts'))] },
       build: { file: path.join(nodeModules, 'vite', 'bin', 'vite.js'), args: ['build'] },
     };
     const entry = entrypoints[check];
@@ -157,7 +157,32 @@ export async function executeAgentTool(request: AgentToolRequest): Promise<Recor
         env: { ...process.env, CI: '1', FORCE_COLOR: '0' },
         signal: request.signal,
       });
-      return { tool: request.tool, success: true, check, exitCode: 0, stdout: String(result.stdout || '').slice(-40_000), stderr: String(result.stderr || '').slice(-20_000) };
+      let stdout = String(result.stdout || '');
+      let stderr = String(result.stderr || '');
+      // npm test runs the TypeScript suite through tsx, then runs the plain
+      // Node.js script suite separately. Keep the Agent's Test action aligned.
+      if (check === 'test') {
+        const scriptTests = collectAgentTestFiles(root)
+          .filter((file) => file.endsWith('.test.mjs'))
+          .map((file) => {
+            const relative = path.relative(root, file);
+            const guarded = resolveProjectTarget(root, relative, { allowMissing: false });
+            if ('status' in guarded || !fs.lstatSync(guarded.absolute).isFile()) {
+              throw new Error(`A script test is not a safe regular project file: ${relative}`);
+            }
+            return guarded.absolute;
+          });
+        if (scriptTests.length) {
+          const scriptsResult = await execFileAsync(process.execPath, ['--test', ...scriptTests], {
+            cwd: root, timeout: 180_000, maxBuffer: 4 * 1024 * 1024, windowsHide: true,
+            env: { ...process.env, CI: '1', FORCE_COLOR: '0' },
+            signal: request.signal,
+          });
+          stdout += `\\n--- Script regression tests (node --test) ---\\n${String(scriptsResult.stdout || '')}`;
+          stderr += String(scriptsResult.stderr || '');
+        }
+      }
+      return { tool: request.tool, success: true, check, exitCode: 0, stdout: stdout.slice(-40_000), stderr: stderr.slice(-20_000) };
     } catch (error: any) {
       return { tool: request.tool, success: false, check, exitCode: typeof error?.code === 'number' ? error.code : null, timedOut: error?.killed === true || error?.signal === 'SIGTERM', stdout: String(error?.stdout || '').slice(-40_000), stderr: String(error?.stderr || error?.message || '').slice(-20_000) };
     }
