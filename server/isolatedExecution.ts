@@ -94,7 +94,18 @@ function withinDirectory(root: string, candidate: string): boolean {
   return relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
 }
 
-function copyOpenedRegularFile(input: number, destination: string, budget: CopyBudget): void {
+function getLinuxMountId(fd: number): number {
+  if (process.platform !== 'linux') throw new Error('Linux mount identity is unavailable on this platform.');
+  let info: string;
+  try { info = fs.readFileSync(`/proc/self/fdinfo/${fd}`, 'utf8'); }
+  catch { throw new Error('Unable to verify Linux mount boundary for isolated snapshot.'); }
+  const match = /^mnt_id:\\s*(\\d+)$/m.exec(info);
+  const mountId = match ? Number(match[1]) : NaN;
+  if (!Number.isSafeInteger(mountId) || mountId <= 0) throw new Error('Unable to verify Linux mount boundary for isolated snapshot.');
+  return mountId;
+}
+
+function copyOpenedRegularFile(input: number, destination: string, budget: CopyBudget, expectedMountId?: number): void {
   let output: number | undefined;
   try {
     const stat = fs.fstatSync(input);
@@ -118,14 +129,14 @@ function copyOpenedRegularFile(input: number, destination: string, budget: CopyB
     fs.fchmodSync(output, stat.mode & 0o111 ? 0o700 : 0o600);
   } finally { if (output !== undefined) fs.closeSync(output); }
 }
-function copyRegularFileNoFollow(source: string, destination: string, budget: CopyBudget, expectedDevice?: number): void {
+function copyRegularFileNoFollow(source: string, destination: string, budget: CopyBudget, expectedDevice?: number, expectedMountId?: number): void {
   const input = fs.openSync(source, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
   try {
     if (expectedDevice !== undefined && fs.fstatSync(input).dev !== expectedDevice) return;
     copyOpenedRegularFile(input, destination, budget);
   } finally { fs.closeSync(input); }
 }
-function openRegularFileUnderRoot(rootFd: number, relativePath: string, rootDevice: number): number | null {
+function openRegularFileUnderRoot(rootFd: number, relativePath: string, rootDevice: number, rootMountId: number): number | null {
   const parts = relativePath.split(path.sep).filter(Boolean);
   if (!parts.length || parts.some(part => part === '.' || part === '..')) return null;
   const directoryFlags = fs.constants.O_RDONLY | (fs.constants.O_DIRECTORY || 0) | (fs.constants.O_NOFOLLOW || 0);
@@ -135,11 +146,11 @@ function openRegularFileUnderRoot(rootFd: number, relativePath: string, rootDevi
       const nextFd = fs.openSync(`/proc/self/fd/${currentFd}/${part}`, directoryFlags);
       const stat = fs.fstatSync(nextFd);
       fs.closeSync(currentFd); currentFd = nextFd;
-      if (!stat.isDirectory() || stat.dev !== rootDevice) return null;
+      if (!stat.isDirectory() || stat.dev !== rootDevice || getLinuxMountId(currentFd) !== rootMountId) return null;
     }
     const fileFd = fs.openSync(`/proc/self/fd/${currentFd}/${parts[parts.length - 1]}`, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
     const stat = fs.fstatSync(fileFd);
-    if (!stat.isFile() || stat.dev !== rootDevice || stat.nlink > 1) { fs.closeSync(fileFd); return null; }
+    if (!stat.isFile() || stat.dev !== rootDevice || getLinuxMountId(fileFd) !== rootMountId || stat.nlink > 1) { fs.closeSync(fileFd); return null; }
     return fileFd;
   } catch (error: any) {
     if (['ELOOP', 'ENOTDIR', 'ENOENT', 'EISDIR'].includes(error?.code)) return null;
@@ -164,7 +175,7 @@ export function createIsolatedProjectSnapshot(sourceRoot: string, destinationRoo
     try {
       const rootStat = fs.fstatSync(rootFd);
       if (!rootStat.isDirectory()) throw new Error('Project root must be a regular directory.');
-      const rootDevice = rootStat.dev;
+      const rootDevice = rootStat.dev;\n      const rootMountId = getLinuxMountId(rootFd);
       const visitFd = (directoryFd: number, destinationDir: string, relativeDir = '') => {
         const anchoredPath = `/proc/self/fd/${directoryFd}`;
         for (const entry of fs.readdirSync(anchoredPath, { withFileTypes: true })) {
@@ -182,12 +193,12 @@ export function createIsolatedProjectSnapshot(sourceRoot: string, destinationRoo
             }
             try {
               const childStat = fs.fstatSync(childFd);
-              if (!childStat.isDirectory() || childStat.dev !== rootDevice) continue;
+              if (!childStat.isDirectory() || childStat.dev !== rootDevice || getLinuxMountId(childFd) !== rootMountId) continue;
               fs.mkdirSync(destination, { mode: 0o700 });
               visitFd(childFd, destination, relative);
             } finally { fs.closeSync(childFd); }
           } else if (entry.isFile()) {
-            copyRegularFileNoFollow(source, destination, budget, rootDevice);
+            copyRegularFileNoFollow(source, destination, budget, rootDevice, rootMountId);
           }
         }
       };
@@ -287,12 +298,12 @@ export function copyIsolatedDependencies(sourceRoot: string, destinationRoot: st
         catch (error: any) { if (['ELOOP', 'ENOTDIR', 'ENOENT'].includes(error?.code)) continue; throw error; }
         try {
           const childStat = fs.fstatSync(childFd);
-          if (childStat.isDirectory() && childStat.dev === rootDevice) visit(childFd, destination);
+          if (childStat.isDirectory() && childStat.dev === rootDevice && getLinuxMountId(childFd) === rootMountId) visit(childFd, destination);
         } finally { fs.closeSync(childFd); }
       } else if (entry.isFile()) {
         const fileFd = fs.openSync(source, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
         try {
-          if (fs.fstatSync(fileFd).dev === rootDevice) copyOpenedRegularFile(fileFd, destination, budget);
+          if (fs.fstatSync(fileFd).dev === rootDevice && getLinuxMountId(fileFd) === rootMountId) copyOpenedRegularFile(fileFd, destination, budget, rootMountId);
         } finally { fs.closeSync(fileFd); }
       } else if (entry.isSymbolicLink()) {
         let canonical: string;
@@ -300,7 +311,7 @@ export function copyIsolatedDependencies(sourceRoot: string, destinationRoot: st
         if (!withinDirectory(root, canonical)) continue;
         const fileFd = openRegularFileUnderRoot(rootFd, path.relative(root, canonical), rootDevice);
         if (fileFd === null) continue;
-        try { copyOpenedRegularFile(fileFd, destination, budget); } finally { fs.closeSync(fileFd); }
+        try { copyOpenedRegularFile(fileFd, destination, budget, rootMountId); } finally { fs.closeSync(fileFd); }
       }
     }
   };
