@@ -32,3 +32,15 @@ test('parser accepts only the three fixed read-only Git inspection tools', () =>
     /not in TagAI’s allowlist/,
   );
 });
+
+
+test('parser accepts local semantic indexing and bounded RAG searches', () => {
+  assert.deepEqual(parseAgentActionResponse('{"tool":"rag_index","input":{}}'), {
+    done: false, tool: 'rag_index', reason: '', input: {},
+  });
+  const search = parseAgentActionResponse('{"tool":"rag_search","input":{"query":"find authentication flow","topK":"5"}}');
+  assert.equal(search.done, false);
+  if (!search.done) assert.equal(search.tool, 'rag_search');
+  assert.throws(() => parseAgentActionResponse('{"tool":"rag_search","input":{"query":""}}'), /at most 1000/);
+  assert.throws(() => parseAgentActionResponse('{"tool":"rag_search","input":{"query":"abc","topK":"99"}}'), /topK/);
+});
