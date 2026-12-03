@@ -176,7 +176,8 @@ export function createIsolatedProjectSnapshot(sourceRoot: string, destinationRoo
     try {
       const rootStat = fs.fstatSync(rootFd);
       if (!rootStat.isDirectory()) throw new Error('Project root must be a regular directory.');
-      const rootDevice = rootStat.dev;\n      const rootMountId = getLinuxMountId(rootFd);
+      const rootDevice = rootStat.dev;
+      const rootMountId = getLinuxMountId(rootFd);
       const visitFd = (directoryFd: number, destinationDir: string, relativeDir = '') => {
         const anchoredPath = `/proc/self/fd/${directoryFd}`;
         for (const entry of fs.readdirSync(anchoredPath, { withFileTypes: true })) {
