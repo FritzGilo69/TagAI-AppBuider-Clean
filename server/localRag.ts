@@ -184,7 +184,9 @@ export async function searchProjectKnowledge(
 ): Promise<Record<string, unknown>> {
   const cleanQuery = query.trim();
   if (!cleanQuery || cleanQuery.length > 1000) throw new Error('RAG search query must contain 1–1000 characters.');
-  const root = path.resolve(projectPath);
+  const rootGuard = assertWriteRoot(projectPath);
+  if ('status' in rootGuard) throw new Error(rootGuard.error);
+  const root = rootGuard.absolute;
   const file = safeIndexPath(root);
   if (!fs.existsSync(file)) throw new Error('This project has no local knowledge index yet. Run tagai_rag_index first.');
   const indexStat = fs.lstatSync(file);
