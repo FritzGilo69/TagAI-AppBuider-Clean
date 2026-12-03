@@ -9,7 +9,7 @@ import { indexProjectKnowledge, searchProjectKnowledge } from './localRag.ts';
 const execFileAsync = promisify(execFile);
 
 export type AgentPermissionMode = 'Ask' | 'Plan' | 'Auto';
-export type AgentToolName = 'list_files' | 'read_file' | 'search_text' | 'write_file' | 'git_status' | 'git_diff' | 'git_log' | 'rag_index' | 'rag_search';
+export type AgentToolName = 'list_files' | 'read_file' | 'search_text' | 'write_file' | 'git_status' | 'git_diff' | 'git_log' | 'rag_index' | 'rag_search' | 'list_skills' | 'read_skill';
 export interface AgentToolRequest {
   projectPath: string;
   mode: AgentPermissionMode;
@@ -89,6 +89,53 @@ export async function executeAgentTool(request: AgentToolRequest): Promise<Recor
   requirePermission(request.mode, request.approved === true);
   const root = getProjectRoot(request.projectPath);
   const input = request.input || {};
+
+  if (request.tool === 'list_skills') {
+    const skillsRoot = path.join(root, '.tagai', 'skills');
+    try {
+      const rootStat = fs.lstatSync(skillsRoot);
+      if (!rootStat.isDirectory() || rootStat.isSymbolicLink()) throw new Error('The project skills directory must be a regular directory, not a symbolic link.');
+    } catch (error: any) {
+      if (error?.code === 'ENOENT') return { tool: request.tool, success: true, skills: [] };
+      throw error;
+    }
+    const skills: Array<{ name: string; path: string; description: string }> = [];
+    for (const entry of fs.readdirSync(skillsRoot, { withFileTypes: true })) {
+      if (skills.length >= 100) break;
+      if (!/^[a-z0-9][a-z0-9._-]{0,63}$/i.test(entry.name) || entry.isSymbolicLink()) continue;
+      const relativePath = entry.isDirectory()
+        ? `.tagai/skills/${entry.name}/SKILL.md`
+        : entry.isFile() && entry.name.toLowerCase().endsWith('.md')
+          ? `.tagai/skills/${entry.name}`
+          : '';
+      if (!relativePath) continue;
+      const target = resolveProjectTarget(root, relativePath, { allowMissing: false });
+      if ('status' in target) continue;
+      const stat = fs.lstatSync(target.absolute);
+      if (!stat.isFile() || stat.isSymbolicLink() || stat.size > 64 * 1024) continue;
+      const content = fs.readFileSync(target.absolute, 'utf8');
+      const description = content.match(/^description:\\s*(.+)$/im)?.[1]?.trim().slice(0, 240)
+        || content.split(/\\r?\\n/).find((line) => line.trim() && !line.trim().startsWith('#'))?.trim().slice(0, 240)
+        || 'Project-specific reusable workflow';
+      skills.push({ name: entry.name.replace(/\\.md$/i, ''), path: relativePath, description });
+    }
+    return { tool: request.tool, success: true, skills };
+  }
+
+  if (request.tool === 'read_skill') {
+    const name = String(input.name || '');
+    if (!/^[a-z0-9][a-z0-9._-]{0,63}$/i.test(name)) throw new Error('read_skill requires a valid skill name.');
+    const candidates = [`.tagai/skills/${name}/SKILL.md`, `.tagai/skills/${name}.md`];
+    for (const relativePath of candidates) {
+      const target = resolveProjectTarget(root, relativePath, { allowMissing: false });
+      if ('status' in target) continue;
+      const stat = fs.lstatSync(target.absolute);
+      if (!stat.isFile() || stat.isSymbolicLink()) throw new Error('Skill files must be regular files, not symbolic links.');
+      if (stat.size > 64 * 1024) throw new Error('Skill files are limited to 64 KB.');
+      return { tool: request.tool, success: true, name, path: relativePath, content: fs.readFileSync(target.absolute, 'utf8') };
+    }
+    throw new Error('The requested project skill was not found. Use list_skills to discover available skills.');
+  }
 
   if (request.tool === 'list_files') {
     const files = walkFiles(root, 500);

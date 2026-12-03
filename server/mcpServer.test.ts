@@ -26,7 +26,7 @@ test('MCP tools/list exposes project-scoped tools without destructive capabiliti
   const tools = (response.body?.result as any).tools;
   assert.deepEqual(tools.map((tool: any) => tool.name), [
     'tagai_list_files', 'tagai_read_file', 'tagai_search_text',
-    'tagai_git_status', 'tagai_git_diff', 'tagai_git_log', 'tagai_rag_index', 'tagai_rag_search',
+    'tagai_git_status', 'tagai_git_diff', 'tagai_git_log', 'tagai_rag_index', 'tagai_rag_search', 'tagai_list_skills', 'tagai_read_skill',
   ]);
   assert.ok(tools.every((tool: any) => tool.annotations.destructiveHint === false));
   assert.ok(tools.filter((tool: any) => tool.name !== 'tagai_rag_index').every((tool: any) => tool.annotations.readOnlyHint === true));

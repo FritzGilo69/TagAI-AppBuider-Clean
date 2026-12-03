@@ -1,9 +1,9 @@
-export type AgentActionTool = 'list_files' | 'read_file' | 'search_text' | 'write_file' | 'git_status' | 'git_diff' | 'git_log' | 'rag_index' | 'rag_search';
+export type AgentActionTool = 'list_files' | 'read_file' | 'search_text' | 'write_file' | 'git_status' | 'git_diff' | 'git_log' | 'rag_index' | 'rag_search' | 'list_skills' | 'read_skill';
 export type ParsedAgentAction =
   | { done: true; summary: string }
   | { done: false; tool: AgentActionTool; reason: string; input: Record<string, string> };
 
-const ALLOWED_TOOLS = new Set<AgentActionTool>(['list_files', 'read_file', 'search_text', 'write_file', 'git_status', 'git_diff', 'git_log', 'rag_index', 'rag_search']);
+const ALLOWED_TOOLS = new Set<AgentActionTool>(['list_files', 'read_file', 'search_text', 'write_file', 'git_status', 'git_diff', 'git_log', 'rag_index', 'rag_search', 'list_skills', 'read_skill']);
 
 /** Parse one bounded action from a small model; server-side tools revalidate every argument. */
 export function parseAgentActionResponse(rawResponse: string): ParsedAgentAction {
@@ -26,7 +26,7 @@ export function parseAgentActionResponse(rawResponse: string): ParsedAgentAction
   }
   if (parsed.tool === 'read_file' && (!input.path || input.path.length > 500)) throw new Error('read_file requires a valid relative path.');
   if (parsed.tool === 'search_text' && (!input.query || input.query.length > 300)) throw new Error('search_text requires a query of at most 300 characters.');
-  if (parsed.tool === 'rag_search' && (!input.query || input.query.length > 1000)) throw new Error('rag_search requires a query of at most 1000 characters.');
+  if (parsed.tool === 'read_skill' && (!input.name || input.name.length > 64 || !/^[a-z0-9][a-z0-9._-]{0,63}$/i.test(input.name))) throw new Error('read_skill requires a valid skill name.');\n  if (parsed.tool === 'list_skills' && Object.keys(input).length > 0) throw new Error('list_skills does not accept additional input fields.');\n  if (parsed.tool === 'rag_search' && (!input.query || input.query.length > 1000)) throw new Error('rag_search requires a query of at most 1000 characters.');
   if (parsed.tool === 'rag_index' && Object.keys(input).length > 0) throw new Error('rag_index does not accept additional input fields.');
   if (parsed.tool === 'rag_search' && input.topK && (!Number.isInteger(Number(input.topK)) || Number(input.topK) < 1 || Number(input.topK) > 10)) throw new Error('rag_search topK must be a number from 1 to 10.');
   if (parsed.tool === 'write_file') {

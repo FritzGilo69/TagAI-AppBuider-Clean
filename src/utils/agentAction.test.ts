@@ -44,3 +44,14 @@ test('parser accepts local semantic indexing and bounded RAG searches', () => {
   assert.throws(() => parseAgentActionResponse('{"tool":"rag_search","input":{"query":""}}'), /at most 1000/);
   assert.throws(() => parseAgentActionResponse('{"tool":"rag_search","input":{"query":"abc","topK":"99"}}'), /topK/);
 });
+
+
+test('agent action parser accepts safe project skill discovery and reading', () => {
+  assert.deepEqual(parseAgentActionResponse('{"tool":"list_skills","input":{}}'), {
+    done: false, tool: 'list_skills', reason: '', input: {},
+  });
+  assert.deepEqual(parseAgentActionResponse('{"tool":"read_skill","input":{"name":"code-review"}}'), {
+    done: false, tool: 'read_skill', reason: '', input: { name: 'code-review' },
+  });
+  assert.throws(() => parseAgentActionResponse('{"tool":"read_skill","input":{"name":"../secrets"}}'), /valid skill name/);
+});

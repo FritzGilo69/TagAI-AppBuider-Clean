@@ -219,3 +219,37 @@ test('Git inspection tools reject projects outside a Git work tree', async () =>
     );
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
+
+
+test('project skills are discoverable and readable through bounded project-only tools', async () => {
+  const root = makeProject();
+  try {
+    const skillsDir = path.join(root, '.tagai', 'skills', 'review');
+    fs.mkdirSync(skillsDir, { recursive: true });
+    fs.writeFileSync(path.join(skillsDir, 'SKILL.md'), '---\\ndescription: Review changes for correctness\\n---\\n# Review workflow\\nInspect tests first.\\n');
+    const listed = await executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'list_skills' });
+    assert.equal(listed.success, true);
+    assert.equal((listed.skills as Array<{ name: string }>)[0].name, 'review');
+    const read = await executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'read_skill', input: { name: 'review' } });
+    assert.match(String(read.content), /Inspect tests first/);
+    await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'read_skill', input: { name: '../outside' } }), /valid skill name/);
+    await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'read_skill', input: { name: 'missing' } }), /not found/);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('project skill discovery ignores symlinks and oversized skill files', async () => {
+  const root = makeProject();
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'tagai-skill-outside-'));
+  try {
+    fs.mkdirSync(path.join(root, '.tagai', 'skills'), { recursive: true });
+    fs.writeFileSync(path.join(outside, 'SKILL.md'), 'outside secret');
+    fs.symlinkSync(outside, path.join(root, '.tagai', 'skills', 'linked'), 'dir');
+    fs.mkdirSync(path.join(root, '.tagai', 'skills', 'huge'));
+    fs.writeFileSync(path.join(root, '.tagai', 'skills', 'huge', 'SKILL.md'), 'x'.repeat(65 * 1024));
+    const listed = await executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'list_skills' });
+    assert.deepEqual(listed.skills, []);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
