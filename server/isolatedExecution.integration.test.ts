@@ -53,6 +53,36 @@ socket.setTimeout(1500);
       runIsolatedProjectCommand({ projectPath: project, command: 'test', timeoutMs: 2_000 }),
       /time limit/i,
     );
+
+    // A detached child must not survive after the sandbox supervisor is killed.
+    const childMarker = `tagai-detached-child-${process.pid}-${Date.now()}`;
+    fs.writeFileSync(path.join(project, 'child-probe.cjs'), `
+const { spawn } = require('node:child_process');
+spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', ${JSON.stringify(childMarker)}], {
+  detached: true,
+  stdio: 'ignore',
+});
+setInterval(() => {}, 1000);
+`);
+    fs.writeFileSync(path.join(project, 'package.json'), JSON.stringify({ scripts: { test: 'node child-probe.cjs' } }));
+    await assert.rejects(
+      runIsolatedProjectCommand({ projectPath: project, command: 'test', timeoutMs: 2_000 }),
+      /time limit/i,
+    );
+    const hasDetachedChild = () => {
+      for (const entry of fs.readdirSync('/proc')) {
+        if (!/^\\d+$/.test(entry)) continue;
+        try {
+          const commandLine = fs.readFileSync(path.join('/proc', entry, 'cmdline'), 'utf8');
+          if (commandLine.includes(childMarker)) return true;
+        } catch { /* Process exited between readdir and cmdline read. */ }
+      }
+      return false;
+    };
+    for (let attempt = 0; attempt < 20 && hasDetachedChild(); attempt += 1) {
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.equal(hasDetachedChild(), false, 'detached sandbox children must be terminated with the sandbox');
   } finally {
     delete process.env.TAGAI_HOST_SECRET;
     fs.rmSync(parent, { recursive: true, force: true });
