@@ -3726,6 +3726,18 @@ app.post('/api/chat', async (req: Request, res: Response) => {
     }
     console.log('[server] /api/chat request received:', { messageLength: cleanMsg.length, workspace });
     const currentWorkspace = workspace || 'chat';
+    const fallbackModelName =
+      currentWorkspace === 'image'
+        ? 'flux-schnell'
+        : currentWorkspace === 'video'
+        ? 'cogvideox-5b'
+        : 'llama3.2:3b';
+    const selectedModel = ALL_MODELS.find((descriptor) => (
+      descriptor.name === model || descriptor.id === model
+    ) && descriptor.isFree && (!requestedProvider || descriptor.provider === requestedProvider))
+      || ALL_MODELS.find((descriptor) => (
+        descriptor.name === model || descriptor.id === model
+      ) && descriptor.isFree);
     if (visionImage && (selectedModel?.provider === 'Ollama' || selectedModel?.provider === 'Ollama Cloud')) {
       const visionModelPattern = /(?:llava|bakllava|moondream|minicpm[-:]?v|qwen2?\.5[-:]?vl|qwen3[-:]?vl|llama3\.2[-:]?vision|gemma3|granite3\.2[-:]?vision|mistral[-:]?small3\.1)/i;
       if (!visionModelPattern.test(String(selectedModel.id || selectedModel.name || ''))) {
@@ -3740,18 +3752,6 @@ app.post('/api/chat', async (req: Request, res: Response) => {
     )) {
       return res.status(400).json({ error: 'Image recognition is currently supported with Google Gemini, Ollama vision models, Ollama Cloud vision models, and OpenAI-compatible direct local vision models. Select a vision-capable model and try again.' });
     }
-    const fallbackModelName =
-      currentWorkspace === 'image'
-        ? 'flux-schnell'
-        : currentWorkspace === 'video'
-        ? 'cogvideox-5b'
-        : 'llama3.2:3b';
-    const selectedModel = ALL_MODELS.find((descriptor) => (
-      descriptor.name === model || descriptor.id === model
-    ) && descriptor.isFree && (!requestedProvider || descriptor.provider === requestedProvider))
-      || ALL_MODELS.find((descriptor) => (
-        descriptor.name === model || descriptor.id === model
-      ) && descriptor.isFree);
     const fallbackDescriptor = ALL_MODELS.find((descriptor) => (
       descriptor.name === fallbackModelName || descriptor.id === fallbackModelName
     ) && descriptor.isFree);
