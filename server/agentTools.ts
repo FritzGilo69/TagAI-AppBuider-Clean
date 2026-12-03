@@ -37,14 +37,30 @@ function getProjectRoot(projectPath: string): string {
   return root.absolute;
 }
 
-/** Collect the same test-file families exercised by the repository's npm test script. */
+/** Collect the exact test-file families exercised by the repository's npm test script. */
 export function collectAgentTestFiles(root: string): string[] {
-  return walkFiles(root, 1000)
-    .filter((relative) =>
-      (relative.endsWith('.test.ts') && (relative.startsWith('src/utils/') || relative.startsWith('server/'))) ||
-      (relative.endsWith('.test.mjs') && relative.startsWith('scripts/')),
-    )
-    .map((relative) => path.join(root, relative));
+  const output: string[] = [];
+  const families = [
+    { directory: 'src/utils', suffix: '.test.ts' },
+    { directory: 'server', suffix: '.test.ts' },
+    { directory: 'scripts', suffix: '.test.mjs' },
+  ];
+  for (const family of families) {
+    const directory = path.join(root, family.directory);
+    let directoryStat: fs.Stats;
+    try { directoryStat = fs.lstatSync(directory); }
+    catch (error: any) {
+      if (error?.code === 'ENOENT') continue;
+      throw error;
+    }
+    if (!directoryStat.isDirectory() || directoryStat.isSymbolicLink() || hasDeniedPathParts(directory)) continue;
+    for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+      if (!entry.isFile() || entry.isSymbolicLink() || !entry.name.endsWith(family.suffix)) continue;
+      const absolute = path.join(directory, entry.name);
+      if (!hasDeniedPathParts(absolute)) output.push(absolute);
+    }
+  }
+  return output.sort((left, right) => left.localeCompare(right));
 }
 
 function walkFiles(root: string, maxFiles = MAX_SEARCH_FILES): string[] {
