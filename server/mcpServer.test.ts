@@ -8,7 +8,8 @@ test('MCP initialize negotiates supported protocol and advertises only safe capa
   const result = response.body?.result as any;
   assert.equal(result.protocolVersion, '2025-03-26');
   assert.equal(result.capabilities.tools.listChanged, false);
-  assert.match(result.instructions, /Most tools are read-only/);\n  assert.match(result.instructions, /tagai_rag_index writes only the private \.tagai index metadata/);
+  assert.match(result.instructions, /Most tools are read-only/);
+  assert.match(result.instructions, /tagai_rag_index writes only the private \.tagai index metadata/);
   assert.match(result.instructions, /tagai_rag_index creates or refreshes only/);
   assert.match(result.instructions, /loopback Ollama/);
   assert.match(result.instructions, /Git mutation tools are not exposed/);
