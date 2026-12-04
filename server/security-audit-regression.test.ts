@@ -107,3 +107,18 @@ test('active provider and Ollama keys are restored from private stores after res
   assert.ok(server.includes('process.env[provider] = activeKey'));
   assert.ok(server.includes('syncOllamaCloudEnvKey(activeKey)'));
 });
+
+test('credential and env writes use rollback-safe atomic replacement', () => {
+  const start = server.indexOf('function atomicReplaceFile');
+  const end = server.indexOf('\nfunction removeManagedApiKeysFromEnvFile', start);
+  assert.ok(start >= 0 && end > start);
+  const helper = server.slice(start, end);
+  assert.match(helper, /fs\.renameSync\(temporaryPath, destinationPath\)/);
+  assert.match(helper, /fs\.renameSync\(destinationPath, backupPath\)/);
+  assert.match(helper, /fs\.renameSync\(backupPath, destinationPath\)/);
+  assert.match(helper, /a recovery backup already exists/);
+  assert.doesNotMatch(helper, /copyFileSync/);
+  assert.match(server, /atomicReplaceFile\(temporary, envPath\)/);
+  assert.match(server, /atomicReplaceFile\(temporaryFile, ollamaCloudKeysFile\(\)\)/);
+  assert.match(server, /atomicReplaceFile\(tmp, PROVIDER_KEYS_FILE\)/);
+});
