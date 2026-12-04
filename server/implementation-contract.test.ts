@@ -156,6 +156,8 @@ test('Agent page uses a real model response and does not simulate tool completio
   assert.match(agentPage, /selectedAgentModelId/);
   assert.match(agentPage, /list_skills, read_skill, run_check/);
   assert.match(agentPage, /runParallelSpecialistReviews/);
+  assert.match(agentPage, /specialistModelByRole/);
+  assert.match(agentPage, /alternateSpecialistModels/);
   assert.match(agentPage, /fetchAgentModelWithRetry/);
   assert.match(agentPage, /trying another configured provider/);
   assert.match(agentPage, /Model used:/);
