@@ -107,10 +107,13 @@ app.get('/api/health', (req: Request, res: Response) => {
 // Every API call must carry the session token injected into index.html at
 // serve time. The static preview server is a separate Express app on its own
 // loopback port, so it is not mounted here.
+// Reject preflight before session-token middleware: browsers do not attach the
+// application token to OPTIONS requests. The response remains an explicit deny.
+app.options('/api/*', (_req: Request, res: Response) => res.sendStatus(403));
 app.use('/api', requireSession);
 
 // Body parsing happens only after authentication so unauthenticated callers
-// cannot force the server to buffer 2 MB payloads.
+// cannot force the server to buffer the configured 10 MB payload limit.
 // Authenticate and reject non-loopback MCP requests before parsing their bodies.
 // This prevents unauthenticated clients from consuming the JSON body-buffer limit.
 app.use('/mcp', rejectNonLoopback, requireSession);
@@ -153,18 +156,25 @@ app.post('/api/agent/tool', async (req: Request, res: Response) => {
 // Stateless MCP Streamable HTTP endpoint. It exposes bounded project inspection
 // and local semantic search; indexing writes only the project's .tagai metadata.
 app.post('/mcp', async (req: Request, res: Response) => {
-  const response = await handleMcpRequest(req.body);
-  if (response.body) return res.status(response.status).json(response.body);
-  return res.sendStatus(response.status);
+  try {
+    const response = await handleMcpRequest(req.body);
+    if (response.body) return res.status(response.status).json(response.body);
+    return res.sendStatus(response.status);
+  } catch (error: any) {
+    console.error('[mcp] Request failed:', error?.message || error);
+    if (res.headersSent) return res.end();
+    return res.status(500).json({
+      jsonrpc: '2.0',
+      id: req.body && typeof req.body === 'object' && (typeof req.body.id === 'string' || typeof req.body.id === 'number') ? req.body.id : null,
+      error: { code: -32603, message: 'Internal MCP request error.' },
+    });
+  }
 });
 app.get('/mcp', (_req: Request, res: Response) => res.sendStatus(405));
 app.delete('/mcp', (_req: Request, res: Response) => res.sendStatus(405));
 
-// CORS is denied for every /api route: no Access-Control-Allow-Origin header is
-// ever emitted, so a foreign origin cannot read a response or pass preflight.
-app.options('/api/*', (_req: Request, res: Response) => {
-  res.sendStatus(403);
-});
+// CORS preflight denial is registered before API authentication above; no
+// Access-Control-Allow-Origin header is emitted for foreign origins.
 
 let isOllamaOnline = false;
 let rebuildInProgress = false;
@@ -179,8 +189,7 @@ const SETTINGS_CACHE_TTL_MS = 10_000;
 // GPU snapshot is expensive (nvidia-smi spawn); cache for 5 seconds during active chat.
 // (getNvidiaSmiData already has 1500ms cache; we raise it to 5000ms so a full project
 // request never spawns nvidia-smi more than once.)
-const lastGpuSnapshotExtended: { data: any; timestamp: number } | null = null;
-const GPU_CACHE_TTL_MS = 5_000;
+const GPU_CACHE_TTL_MS = 1_500;
 
 const DEFAULT_OLLAMA_ENDPOINT = 'http://127.0.0.1:11434';
 const DEFAULT_OLLAMA_CLOUD_ENDPOINT = 'https://ollama.com';
@@ -276,9 +285,10 @@ function saveOllamaCloudKeyStore(): void {
   const store = getOllamaCloudKeyStore();
   try {
     const temporaryFile = `${ollamaCloudKeysFile()}.tmp`;
-    fs.writeFileSync(temporaryFile, JSON.stringify(store, null, 2), 'utf-8');
+    fs.writeFileSync(temporaryFile, JSON.stringify(store, null, 2), { encoding: 'utf-8', mode: 0o600 });
     try {
       fs.renameSync(temporaryFile, ollamaCloudKeysFile());
+      try { fs.chmodSync(ollamaCloudKeysFile(), 0o600); } catch { /* Windows ACLs govern access. */ }
     } catch {
       // Windows can refuse to rename over an open file; copy instead.
       fs.copyFileSync(temporaryFile, ollamaCloudKeysFile());
@@ -318,16 +328,9 @@ function syncOllamaCloudEnvKey(key: string | null): void {
       delete process.env.OLLAMA_API_KEY;
     }
 
-    const envPath = path.join(process.cwd(), '.env');
-    let lines: string[] = [];
-    if (fs.existsSync(envPath)) {
-      lines = fs.readFileSync(envPath, 'utf-8').split(/\r?\n/);
-    }
-    lines = lines.filter((line) => !/^OLLAMA_API_KEY\s*=/.test(line.trim()));
-    if (key && !key.startsWith('MY_')) {
-      lines.push(`OLLAMA_API_KEY="${key.replace(/"/g, '')}"`);
-    }
-    fs.writeFileSync(envPath, `${lines.join('\n').replace(/\n+$/, '')}\n`, 'utf-8');
+    // Credentials stay in process memory and the private TagAI data store.
+    // Never rewrite the caller's project .env or current working directory.
+
   } catch (error: any) {
     console.warn('[server] Could not sync OLLAMA_API_KEY:', error?.message || error);
   }
@@ -402,6 +405,12 @@ function normalizeOllamaEndpoint(value: unknown): string {
   try {
     const url = new URL(candidate);
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return DEFAULT_OLLAMA_ENDPOINT;
+    const hostname = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    const isLoopback = hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1';
+    if (!isLoopback || url.username || url.password) {
+      console.warn('[server] Rejected non-loopback Ollama endpoint; using the local default.');
+      return DEFAULT_OLLAMA_ENDPOINT;
+    }
     return url.toString().replace(/\/$/, '');
   } catch {
     return DEFAULT_OLLAMA_ENDPOINT;
@@ -432,26 +441,23 @@ async function listOllamaModelNames(endpoint: string): Promise<string[]> {
 }
 
 function resolveInstalledOllamaModel(requestedModel: string, installedModels: string[]): string {
-  if (installedModels.length === 0) return requestedModel;
-  
-  // Try exact match first (case-insensitive)
-  const exact = installedModels.find((model) => model.toLowerCase() === requestedModel.toLowerCase());
-  if (exact) return exact;
-  
-  // Try matching without tag (e.g., "mimo v2.6" matches "mimo v2.6:latest")
-  const requestedBase = requestedModel.split(':')[0].toLowerCase();
-  const baseMatch = installedModels.find((model) => model.split(':')[0].toLowerCase() === requestedBase);
-  if (baseMatch) return baseMatch;
-  
-  // Try partial match for models with spaces (e.g., "mimo" matches "mimo v2.6:latest")
-  const partialMatch = installedModels.find((model) => 
-    model.toLowerCase().includes(requestedBase) || requestedBase.includes(model.split(':')[0].toLowerCase())
-  );
-  if (partialMatch) return partialMatch;
+  const requested = requestedModel.trim();
+  if (!requested) throw new Error('No Ollama model is selected. Choose an installed model before sending a prompt.');
+  if (installedModels.length === 0) {
+    // An empty catalog can mean an unreachable endpoint or a server that has not
+    // reported models yet. Never silently substitute another model.
+    return requested;
+  }
 
-  // Do not assume a vendor/model catalog. If the saved model is unavailable,
-  // use the first model actually reported by the connected Ollama instance.
-  return installedModels[0];
+  const exact = installedModels.find((model) => model.toLowerCase() === requested.toLowerCase());
+  if (exact) return exact;
+
+  // Permit only an unambiguous default-tag equivalence, not substring matches.
+  const requestedBase = requested.replace(/:latest$/i, '').toLowerCase();
+  const baseMatches = installedModels.filter((model) => model.replace(/:latest$/i, '').toLowerCase() === requestedBase);
+  if (baseMatches.length === 1) return baseMatches[0];
+
+  throw new Error(`The selected Ollama model "${requested}" is not installed. Installed models: ${installedModels.join(', ') || '(none reported)'}. Install it or select an installed model; TagAI will not substitute another model.`);
 }
 
 function isLocalOllamaEndpoint(endpoint: string): boolean {
@@ -798,7 +804,8 @@ function startModelHealthSweep(endpoint: string, force = false): ModelHealthSwee
           } catch { /* ignore */ }
         }
       } else {
-        ollamaReady = await ensureOllamaRunning(endpoint);
+        // A health/status sweep must be observational: never spawn "ollama serve".
+        ollamaReady = await waitForOllama(endpoint);
         if (ollamaReady) installedModels = await listOllamaModelNames(endpoint);
       }
     }
@@ -807,10 +814,10 @@ function startModelHealthSweep(endpoint: string, force = false): ModelHealthSwee
       if (descriptor.isLocal && descriptor.provider === 'Ollama' && descriptor.category === 'text') {
         if (!ollamaReady) {
           sweep.results.push(modelHealthResult(descriptor, 'offline', true, isDirectSweep ? `Direct model server is not reachable at ${endpoint}.` : `Ollama is not reachable at ${endpoint}.`));
-        } else if (installedModels.length > 0 && !installedModels.some((name) => name.toLowerCase() === descriptor.id.toLowerCase())) {
-          sweep.results.push(modelHealthResult(descriptor, isDirectSweep ? 'online' : 'offline', isDirectSweep ? false : true, isDirectSweep ? 'Direct local connection active (daemon check bypassed).' : 'Model is not installed in the local Ollama catalog.'));
+        } else if (!installedModels.some((name) => name.toLowerCase() === descriptor.id.toLowerCase())) {
+          sweep.results.push(modelHealthResult(descriptor, 'offline', true, 'Model is not present in the connected local model catalog.'));
         } else if (isDirectSweep && installedModels.length === 0) {
-          sweep.results.push(modelHealthResult(descriptor, 'online', false, 'Direct local connection active (daemon check bypassed).'));
+          sweep.results.push(modelHealthResult(descriptor, 'offline', true, 'The direct model server did not return an installed-model catalog.'));
         } else {
           sweep.results.push(await probeOllamaModel(endpoint, descriptor));
         }
@@ -855,7 +862,7 @@ function startModelHealthSweep(endpoint: string, force = false): ModelHealthSwee
         if (!gKey) {
           sweep.results.push(modelHealthResult(descriptor, 'unconfigured', false, 'Add GROQ_API_KEY in Model Hub → API Keys to use Groq models.'));
         } else {
-          sweep.results.push(modelHealthResult(descriptor, 'online', true, 'Groq API key configured and model is available.'));
+          sweep.results.push(modelHealthResult(descriptor, 'unverified', false, 'Groq API key is configured; model availability has not been probed.'));
         }
         continue;
       }
@@ -866,7 +873,7 @@ function startModelHealthSweep(endpoint: string, force = false): ModelHealthSwee
         if (!gKey) {
           sweep.results.push(modelHealthResult(descriptor, 'unconfigured', false, 'Add GEMINI_API_KEY in Model Hub → API Keys to use Google Gemini models.'));
         } else {
-          sweep.results.push(modelHealthResult(descriptor, 'online', true, 'Gemini API key configured and model is available.'));
+          sweep.results.push(modelHealthResult(descriptor, 'unverified', false, 'Gemini API key is configured; model availability has not been probed.'));
         }
         continue;
       }
@@ -878,7 +885,7 @@ function startModelHealthSweep(endpoint: string, force = false): ModelHealthSwee
         if (!cfId || !cfTok) {
           sweep.results.push(modelHealthResult(descriptor, 'unconfigured', false, 'Add CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN in Model Hub → API Keys.'));
         } else {
-          sweep.results.push(modelHealthResult(descriptor, 'online', true, 'Cloudflare credentials configured and model is available.'));
+          sweep.results.push(modelHealthResult(descriptor, 'unverified', false, 'Cloudflare credentials are configured; model availability has not been probed.'));
         }
         continue;
       }
@@ -889,7 +896,7 @@ function startModelHealthSweep(endpoint: string, force = false): ModelHealthSwee
         if (!ghTok) {
           sweep.results.push(modelHealthResult(descriptor, 'unconfigured', false, 'Add GITHUB_TOKEN in Model Hub → API Keys to use GitHub Models.'));
         } else {
-          sweep.results.push(modelHealthResult(descriptor, 'online', true, 'GitHub token configured and model is available.'));
+          sweep.results.push(modelHealthResult(descriptor, 'unverified', false, 'GitHub token is configured; model availability has not been probed.'));
         }
         continue;
       }
@@ -900,7 +907,7 @@ function startModelHealthSweep(endpoint: string, force = false): ModelHealthSwee
         if (!coKey) {
           sweep.results.push(modelHealthResult(descriptor, 'unconfigured', false, 'Add COHERE_API_KEY in Model Hub → API Keys to use Cohere models.'));
         } else {
-          sweep.results.push(modelHealthResult(descriptor, 'online', true, 'Cohere API key configured and model is available.'));
+          sweep.results.push(modelHealthResult(descriptor, 'unverified', false, 'Cohere API key is configured; model availability has not been probed.'));
         }
         continue;
       }
@@ -911,7 +918,7 @@ function startModelHealthSweep(endpoint: string, force = false): ModelHealthSwee
         if (!cbKey) {
           sweep.results.push(modelHealthResult(descriptor, 'unconfigured', false, 'Add CEREBRAS_API_KEY in Model Hub → API Keys to use Cerebras models.'));
         } else {
-          sweep.results.push(modelHealthResult(descriptor, 'online', true, 'Cerebras API key configured and model is available.'));
+          sweep.results.push(modelHealthResult(descriptor, 'unverified', false, 'Cerebras API key is configured; model availability has not been probed.'));
         }
         continue;
       }
@@ -922,7 +929,7 @@ function startModelHealthSweep(endpoint: string, force = false): ModelHealthSwee
         if (!orKey) {
           sweep.results.push(modelHealthResult(descriptor, 'unconfigured', false, 'Add OPENROUTER_API_KEY in Model Hub → API Keys to use OpenRouter models.'));
         } else {
-          sweep.results.push(modelHealthResult(descriptor, 'online', true, 'OpenRouter API key configured and model is available.'));
+          sweep.results.push(modelHealthResult(descriptor, 'unverified', false, 'OpenRouter API key is configured; model availability has not been probed.'));
         }
         continue;
       }
@@ -942,10 +949,10 @@ function startModelHealthSweep(endpoint: string, force = false): ModelHealthSwee
             name: installedName,
             provider: 'Ollama',
             isLocal: true,
-            status: 'online',
-            tested: true,
-            reason: 'Installed locally in Ollama.',
-            latencyMs: 8,
+            status: 'unverified',
+            tested: false,
+            reason: 'Installed in Ollama; model execution has not been probed.',
+
           });
         }
       }
