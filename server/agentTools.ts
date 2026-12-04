@@ -69,7 +69,7 @@ const TOOL_INPUT_KEYS: Record<AgentToolName, ReadonlySet<string>> = {
   read_skill: new Set(['name']),
   run_check: new Set(['check']),
   android_emulator: new Set(['operation', 'apkPath', 'packageName', 'sessionId']),
-  windows_emulator: new Set(['operation', 'sourceRepository', 'sourceRef', 'appPath', 'installMsi', 'runId']),
+  windows_emulator: new Set(['operation', 'sourceRepository', 'sourceRef', 'appPath', 'installMsi', 'runId', 'requestId']),
 };
 
 /** Revalidate untrusted model/tool JSON at the server boundary, independently of the UI parser. */
@@ -87,7 +87,7 @@ export function validateAgentToolInput(tool: AgentToolName, rawInput: unknown): 
     if (key === '__proto__' || key === 'prototype' || key === 'constructor') throw new Error('Unsafe agent tool input property.');
     if (!allowed.has(key)) throw new Error(`Unexpected input field for ${tool}: ${key}.`);
     if (typeof value !== 'string') throw new Error(`Agent tool input ${key} must be text.`);
-    const maxLength = key === 'content' ? 512 * 1024 : key === 'path' || key === 'apkPath' ? 500 : key === 'name' ? 64 : key === 'query' ? 1000 : key === 'packageName' ? 255 : key === 'sessionId' ? 36 : key === 'operation' ? 32 : key === 'sourceRepository' ? 200 : key === 'sourceRef' ? 255 : key === 'appPath' ? 500 : key === 'installMsi' ? 5 : key === 'runId' ? 20 : 12;
+    const maxLength = key === 'content' ? 512 * 1024 : key === 'path' || key === 'apkPath' ? 500 : key === 'name' ? 64 : key === 'query' ? 1000 : key === 'packageName' ? 255 : key === 'sessionId' ? 36 : key === 'operation' ? 32 : key === 'sourceRepository' ? 200 : key === 'sourceRef' ? 255 : key === 'appPath' ? 500 : key === 'installMsi' ? 5 : key === 'runId' ? 20 : key === 'requestId' ? 36 : 12;
     if (value.length > maxLength) throw new Error(`Agent tool input ${key} exceeds its ${maxLength}-character limit.`);
     input[key] = value;
   }
@@ -103,7 +103,7 @@ export function validateAgentToolInput(tool: AgentToolName, rawInput: unknown): 
   if (tool === 'android_emulator' && input.operation === 'capture' && !input.sessionId) throw new Error('android_emulator capture requires sessionId.');
   if (tool === 'android_emulator' && !['install_launch', 'capture'].includes(input.operation || '')) throw new Error('android_emulator operation must be install_launch or capture.');
   if (tool === 'windows_emulator' && input.operation === 'dispatch' && (!input.sourceRepository || !input.sourceRef || !input.appPath || !['true', 'false'].includes(input.installMsi || 'false'))) throw new Error('windows_emulator dispatch requires sourceRepository, sourceRef, appPath, and installMsi=true or false.');
-  if (tool === 'windows_emulator' && input.operation === 'status' && !input.runId) throw new Error('windows_emulator status requires runId.');
+  if (tool === 'windows_emulator' && input.operation === 'status' && !input.runId && !input.requestId) throw new Error('windows_emulator status requires runId or requestId.');
   if (tool === 'windows_emulator' && !['dispatch', 'status'].includes(input.operation || '')) throw new Error('windows_emulator operation must be dispatch or status.');
   return input;
 }
@@ -243,15 +243,25 @@ export async function dispatchWindowsEmulatorRun(input: {
 }
 
 /** Read only the run belonging to the fixed Windows emulator workflow. */
-export async function getWindowsEmulatorRunStatus(runId: string): Promise<Record<string, unknown>> {
-  if (!/^\d{1,20}$/.test(runId || '')) throw new Error('runId must be a numeric GitHub Actions run ID.');
+export async function getWindowsEmulatorRunStatus(runId: string, requestId: string): Promise<Record<string, unknown>> {
+  if (runId && !/^\d{1,20}$/.test(runId)) throw new Error('runId must be a numeric GitHub Actions run ID.');
+  if (!runId && !/^[0-9a-f-]{36}$/i.test(requestId || '')) throw new Error('Provide a numeric runId or a valid dispatch requestId.');
   const token = getWindowsEmulatorToken();
-  const run = await windowsApiRequest(`https://api.github.com/repos/${WINDOWS_EMULATOR_REPOSITORY}/actions/runs/${runId}`, token);
+  let run: any;
+  if (runId) {
+    run = await windowsApiRequest(`https://api.github.com/repos/${WINDOWS_EMULATOR_REPOSITORY}/actions/runs/${runId}`, token);
+  } else {
+    const listing = await windowsApiRequest(`https://api.github.com/repos/${WINDOWS_EMULATOR_REPOSITORY}/actions/workflows/${WINDOWS_EMULATOR_WORKFLOW}/runs?event=workflow_dispatch&branch=main&per_page=20`, token);
+    run = (Array.isArray(listing.workflow_runs) ? listing.workflow_runs : []).find((item: any) =>
+      item.display_title === `Windows Sandbox test ${requestId}` || item.name === `Windows Sandbox test ${requestId}`,
+    );
+    if (!run) return { tool: 'windows_emulator', success: true, operation: 'status', requestId, status: 'queued', conclusion: null, workflowUrl: `https://github.com/${WINDOWS_EMULATOR_REPOSITORY}/actions/workflows/${WINDOWS_EMULATOR_WORKFLOW}` };
+  }
   const workflow = await windowsApiRequest(`https://api.github.com/repos/${WINDOWS_EMULATOR_REPOSITORY}/actions/workflows/${WINDOWS_EMULATOR_WORKFLOW}`, token);
   if (Number(run.workflow_id) !== Number(workflow.id)) throw new Error('The supplied run ID does not belong to the Windows emulator workflow.');
   return {
     tool: 'windows_emulator', success: true, operation: 'status',
-    runId: run.id, status: run.status, conclusion: run.conclusion || null,
+    requestId: requestId || null, runId: run.id, status: run.status, conclusion: run.conclusion || null,
     workflowUrl: run.html_url, createdAt: run.created_at, updatedAt: run.updated_at,
   };
 }
@@ -363,7 +373,7 @@ export async function executeAgentTool(request: AgentToolRequest): Promise<Recor
   }
 
   if (request.tool === 'windows_emulator') {
-    if (input.operation === 'status') return getWindowsEmulatorRunStatus(input.runId);
+    if (input.operation === 'status') return getWindowsEmulatorRunStatus(input.runId, input.requestId);
     return dispatchWindowsEmulatorRun({ sourceRepository: input.sourceRepository, sourceRef: input.sourceRef, appPath: input.appPath, installMsi: input.installMsi || 'false' });
   }
 
