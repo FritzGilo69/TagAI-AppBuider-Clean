@@ -57,6 +57,7 @@ import { createLocalGenerationRouter } from './server/localGenerationRouter.ts';
 import { executeAgentTool } from './server/agentTools.ts';
 import { confirmAgentWriteOnHost } from './server/hostApproval.ts';
 import { handleMcpRequest } from './server/mcpServer.ts';
+import { decodeSecretStoreJson, encodeSecretStoreJson, isSecretStoreEncrypted } from './server/secretStorage.ts';
 import { readOpenAICompatibleStream } from './server/openAIStream.ts';
 import { readJsonEventStream } from './server/jsonEventStream.ts';
 import { readOllamaNdjsonStream } from './server/ollamaNdjsonStream.ts';
@@ -249,10 +250,13 @@ function normalizeStoredKey(raw: any): StoredOllamaCloudKey | null {
 function loadOllamaCloudKeyStore(): OllamaCloudKeyStore {
   const store: OllamaCloudKeyStore = { activeId: null, keys: [] };
   let migratedFromEnv = false;
+  let needsProtectionRewrite = false;
   try {
     const file = ollamaCloudKeysFile();
     if (fs.existsSync(file)) {
-      const parsed = JSON.parse(fs.readFileSync(file, 'utf-8'));
+      const serialized = fs.readFileSync(file, 'utf-8');
+      needsProtectionRewrite = process.platform === 'win32' && !isSecretStoreEncrypted(serialized);
+      const parsed = JSON.parse(decodeSecretStoreJson(serialized));
       const keys = Array.isArray(parsed?.keys)
         ? (parsed.keys as any[]).map((raw: any) => normalizeStoredKey(raw)).filter((entry): entry is StoredOllamaCloudKey => Boolean(entry))
         : [];
@@ -283,8 +287,8 @@ function loadOllamaCloudKeyStore(): OllamaCloudKeyStore {
     console.warn('[server] Could not read Ollama Cloud keys:', error?.message || error);
   }
   ollamaCloudKeyStore = store;
-  if (migratedFromEnv && !saveOllamaCloudKeyStore()) {
-    throw new Error('Could not persist the migrated Ollama Cloud key; the legacy .env credential was left untouched.');
+  if ((migratedFromEnv || needsProtectionRewrite) && !saveOllamaCloudKeyStore()) {
+    throw new Error('Could not persist/protect the Ollama Cloud key; the legacy .env credential was left untouched.');
   }
   return store;
 }
@@ -297,7 +301,7 @@ function saveOllamaCloudKeyStore(): boolean {
   const store = getOllamaCloudKeyStore();
   try {
     const temporaryFile = `${ollamaCloudKeysFile()}.tmp`;
-    fs.writeFileSync(temporaryFile, JSON.stringify(store, null, 2), { encoding: 'utf-8', mode: 0o600 });
+    fs.writeFileSync(temporaryFile, encodeSecretStoreJson(JSON.stringify(store, null, 2)), { encoding: 'utf-8', mode: 0o600 });
     try {
       fs.renameSync(temporaryFile, ollamaCloudKeysFile());
     } catch {
@@ -7282,10 +7286,15 @@ function removeManagedApiKeysFromEnvFile(): void {
 
 function loadProviderKeyDb(): ProviderKeyDb {
   if (providerKeyDb) return providerKeyDb;
+  let needsProtectionRewrite = false;
   try {
-    providerKeyDb = fs.existsSync(PROVIDER_KEYS_FILE)
-      ? JSON.parse(fs.readFileSync(PROVIDER_KEYS_FILE, 'utf-8')) as ProviderKeyDb
-      : {};
+    if (fs.existsSync(PROVIDER_KEYS_FILE)) {
+      const serialized = fs.readFileSync(PROVIDER_KEYS_FILE, 'utf-8');
+      needsProtectionRewrite = process.platform === 'win32' && !isSecretStoreEncrypted(serialized);
+      providerKeyDb = JSON.parse(decodeSecretStoreJson(serialized)) as ProviderKeyDb;
+    } else {
+      providerKeyDb = {};
+    }
   } catch {
     providerKeyDb = {};
   }
@@ -7308,8 +7317,8 @@ function loadProviderKeyDb(): ProviderKeyDb {
     };
     migrated = true;
   }
-  if (migrated && !saveProviderKeyDb()) {
-    throw new Error('Could not persist migrated provider credentials; the legacy .env file was left untouched.');
+  if ((migrated || needsProtectionRewrite) && !saveProviderKeyDb()) {
+    throw new Error('Could not persist/protect migrated provider credentials; the legacy .env file was left untouched.');
   }
   removeManagedApiKeysFromEnvFile();
   return providerKeyDb;
@@ -7318,7 +7327,7 @@ function loadProviderKeyDb(): ProviderKeyDb {
 function saveProviderKeyDb(): boolean {
   try {
     const tmp = `${PROVIDER_KEYS_FILE}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(providerKeyDb || {}, null, 2), { encoding: 'utf-8', mode: 0o600 });
+    fs.writeFileSync(tmp, encodeSecretStoreJson(JSON.stringify(providerKeyDb || {}, null, 2)), { encoding: 'utf-8', mode: 0o600 });
     try {
       fs.renameSync(tmp, PROVIDER_KEYS_FILE);
     } catch {
