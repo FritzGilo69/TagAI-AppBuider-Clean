@@ -72,7 +72,7 @@ test('tsx and esbuild are runtime dependencies in both manifests', () => {
 test('managed API keys are not written back into the project .env file', () => {
   assert.equal(server.includes('writeFileSync(envPath'), false);
   assert.match(server, /removeManagedApiKeysFromEnvFile/);
-  assert.ok(server.includes('writeFileSync(tmp, JSON.stringify(providerKeyDb'));
+  assert.ok(server.includes('writeFileSync(tmp, encodeSecretStoreJson(JSON.stringify(providerKeyDb'));
   assert.ok(server.includes('mode: 0o600'));
   assert.ok(server.includes('fs.chmodSync(PROVIDER_KEYS_FILE, 0o600'));
 });
