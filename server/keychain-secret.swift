@@ -28,7 +28,6 @@ if operation == "lookup" {
     let data = FileHandle.standardInput.readDataToEndOfFile()
     guard data.count == 32 else { exit(1) }
     query[kSecValueData as String] = data
-    query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
     let status = SecItemAdd(query as CFDictionary, nil)
     if status == errSecDuplicateItem { exit(3) }
     guard status == errSecSuccess else {
