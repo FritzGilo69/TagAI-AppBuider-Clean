@@ -32,7 +32,7 @@ export function buildAgentGitEnvironment(platform: NodeJS.Platform = process.pla
 }
 
 export type AgentPermissionMode = 'Ask' | 'Plan' | 'Auto';
-export type AgentToolName = 'list_files' | 'read_file' | 'search_text' | 'write_file' | 'git_status' | 'git_diff' | 'git_log' | 'rag_index' | 'rag_search' | 'list_skills' | 'read_skill' | 'run_check';
+export type AgentToolName = 'list_files' | 'read_file' | 'search_text' | 'write_file' | 'git_status' | 'git_diff' | 'git_log' | 'rag_index' | 'rag_search' | 'list_skills' | 'read_skill' | 'run_check' | 'android_emulator';
 export interface AgentToolRequest {
   projectPath: string;
   mode: AgentPermissionMode;
@@ -67,6 +67,7 @@ const TOOL_INPUT_KEYS: Record<AgentToolName, ReadonlySet<string>> = {
   list_skills: new Set(),
   read_skill: new Set(['name']),
   run_check: new Set(['check']),
+  android_emulator: new Set(['operation', 'apkPath', 'packageName']),
 };
 
 /** Revalidate untrusted model/tool JSON at the server boundary, independently of the UI parser. */
@@ -96,7 +97,76 @@ export function validateAgentToolInput(tool: AgentToolName, rawInput: unknown): 
   if (tool === 'rag_search' && (!input.query?.trim() || (input.topK !== undefined && (!/^\d+$/.test(input.topK) || Number(input.topK) < 1 || Number(input.topK) > 10)))) throw new Error('rag_search requires a query and an optional topK from 1 to 10.');
   if (tool === 'read_skill' && (!input.name || !/^[a-z0-9][a-z0-9._-]{0,63}$/i.test(input.name))) throw new Error('read_skill requires a valid skill name.');
   if (tool === 'run_check' && !['test', 'build', 'typecheck'].includes(input.check || '')) throw new Error('run_check requires check to be test, build, or typecheck.');
+  if (tool === 'android_emulator' && (input.operation !== 'install_launch' || !input.apkPath || !input.packageName)) throw new Error('android_emulator requires operation=install_launch, apkPath, and packageName.');
   return input;
+}
+
+const ANDROID_PACKAGE_PATTERN = /^(?:[A-Za-z_][A-Za-z0-9_]*\\.)+[A-Za-z_][A-Za-z0-9_]*$/;
+
+function getAndroidEmulatorConfig(): { baseUrl: URL; owner: string } {
+  const rawUrl = process.env.TAGAI_ANDROID_EMULATOR_URL || '';
+  const owner = process.env.TAGAI_ANDROID_EMULATOR_OWNER || '';
+  if (!rawUrl || !owner || owner.length > 320 || /[\\r\\n]/.test(owner)) {
+    throw new Error('Android emulator is not configured. Set TAGAI_ANDROID_EMULATOR_URL and TAGAI_ANDROID_EMULATOR_OWNER on the TagAI server.');
+  }
+  let baseUrl: URL;
+  try { baseUrl = new URL(rawUrl); } catch { throw new Error('TAGAI_ANDROID_EMULATOR_URL must be a valid absolute URL.'); }
+  const loopback = baseUrl.hostname === 'localhost' || baseUrl.hostname === '127.0.0.1' || baseUrl.hostname === '[::1]';
+  if ((baseUrl.protocol !== 'https:' && !(baseUrl.protocol === 'http:' && loopback)) ||
+      baseUrl.username || baseUrl.password || baseUrl.search || baseUrl.hash) {
+    throw new Error('Android emulator URL must use HTTPS (or HTTP on loopback) and must not contain credentials, query strings, or fragments.');
+  }
+  baseUrl.pathname = baseUrl.pathname.replace(/\\/+$/, '');
+  return { baseUrl, owner };
+}
+
+/** Install and launch a project APK in the separately managed Android emulator. */
+export async function runAndroidEmulatorInstallLaunch(
+  projectRoot: string,
+  input: { apkPath: string; packageName: string },
+  fetchImpl: typeof fetch = fetch,
+): Promise<Record<string, unknown>> {
+  if (!input.packageName || input.packageName.length > 255 || !ANDROID_PACKAGE_PATTERN.test(input.packageName)) {
+    throw new Error('A valid Android package name is required.');
+  }
+  const target = resolveProjectTarget(projectRoot, input.apkPath, { allowMissing: false });
+  if ('status' in target) throw new Error(target.error);
+  const stat = fs.lstatSync(target.absolute);
+  if (!stat.isFile() || stat.isSymbolicLink() || path.extname(target.absolute).toLowerCase() !== '.apk') {
+    throw new Error('The Android emulator accepts only a regular .apk file inside the selected project.');
+  }
+  const maxApkBytes = 256 * 1024 * 1024;
+  if (stat.size < 1 || stat.size > maxApkBytes) throw new Error('APK size must be between 1 byte and 256 MiB.');
+  const { baseUrl, owner } = getAndroidEmulatorConfig();
+  const headers = { 'x-authenticated-user': owner, accept: 'application/json' };
+  const request = async (url: URL, init: RequestInit, timeoutMs = 30_000) => {
+    const response = await fetchImpl(url, { ...init, headers: { ...headers, ...(init.headers as Record<string, string> || {}) }, signal: AbortSignal.timeout(timeoutMs) });
+    const payload = await response.json().catch(() => ({})) as Record<string, any>;
+    if (!response.ok) throw new Error(String(payload.error || `Android emulator request failed (HTTP ${response.status}).`));
+    return payload;
+  };
+  const session = await request(new URL('/control/sessions', baseUrl), { method: 'POST' }, 180_000);
+  if (typeof session.id !== 'string' || !/^[0-9a-f-]{36}$/i.test(session.id)) throw new Error('Android session manager returned an invalid session identifier.');
+  const apk = fs.readFileSync(target.absolute);
+  const upload = await request(new URL(`/control/sessions/${session.id}/apk`, baseUrl), {
+    method: 'POST',
+    headers: { 'content-type': 'application/vnd.android.package-archive', 'content-length': String(apk.byteLength) },
+    body: apk,
+  }, 180_000);
+  if (upload.installed !== true) throw new Error('Android session manager did not confirm APK installation.');
+  const launch = await request(new URL(`/control/sessions/${session.id}/launch`, baseUrl), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ packageName: input.packageName }),
+  }, 45_000);
+  if (launch.launched !== true) throw new Error('Android session manager did not confirm app launch.');
+  return {
+    tool: 'android_emulator', success: true, operation: 'install_launch',
+    sessionId: session.id, state: session.state || 'running',
+    gatewayUrl: new URL(String(session.gatewayPath || `/session/${session.id}`), baseUrl).toString(),
+    packageName: input.packageName, apkBytes: stat.size,
+    installed: true, launched: true,
+  };
 }
 
 function getProjectRoot(projectPath: string): string {
@@ -160,6 +230,10 @@ export async function executeAgentTool(request: AgentToolRequest): Promise<Recor
   if (request.tool === 'run_check') {
     const result = await runIsolatedProjectCommand({ projectPath: root, command: input.check as IsolatedCommand, signal: request.signal });
     return { tool: request.tool, ...result };
+  }
+
+  if (request.tool === 'android_emulator') {
+    return runAndroidEmulatorInstallLaunch(root, { apkPath: input.apkPath, packageName: input.packageName });
   }
 
   if (request.tool === 'list_skills') {
