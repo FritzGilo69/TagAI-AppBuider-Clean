@@ -85,7 +85,7 @@ export function validateAgentToolInput(tool: AgentToolName, rawInput: unknown): 
     if (key === '__proto__' || key === 'prototype' || key === 'constructor') throw new Error('Unsafe agent tool input property.');
     if (!allowed.has(key)) throw new Error(`Unexpected input field for ${tool}: ${key}.`);
     if (typeof value !== 'string') throw new Error(`Agent tool input ${key} must be text.`);
-    const maxLength = key === 'content' ? 512 * 1024 : key === 'path' ? 500 : key === 'name' ? 64 : key === 'query' ? 1000 : 12;
+    const maxLength = key === 'content' ? 512 * 1024 : key === 'path' || key === 'apkPath' ? 500 : key === 'name' ? 64 : key === 'query' ? 1000 : key === 'packageName' ? 255 : key === 'operation' ? 32 : 12;
     if (value.length > maxLength) throw new Error(`Agent tool input ${key} exceeds its ${maxLength}-character limit.`);
     input[key] = value;
   }
@@ -125,6 +125,7 @@ export async function runAndroidEmulatorInstallLaunch(
   projectRoot: string,
   input: { apkPath: string; packageName: string },
   fetchImpl: typeof fetch = fetch,
+  signal?: AbortSignal,
 ): Promise<Record<string, unknown>> {
   if (!input.packageName || input.packageName.length > 255 || !ANDROID_PACKAGE_PATTERN.test(input.packageName)) {
     throw new Error('A valid Android package name is required.');
@@ -140,7 +141,7 @@ export async function runAndroidEmulatorInstallLaunch(
   const { baseUrl, owner } = getAndroidEmulatorConfig();
   const headers = { 'x-authenticated-user': owner, accept: 'application/json' };
   const request = async (url: URL, init: RequestInit, timeoutMs = 30_000) => {
-    const response = await fetchImpl(url, { ...init, headers: { ...headers, ...(init.headers as Record<string, string> || {}) }, signal: AbortSignal.timeout(timeoutMs) });
+    const response = await fetchImpl(url, { ...init, headers: { ...headers, ...(init.headers as Record<string, string> || {}) }, signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs) });
     const payload = await response.json().catch(() => ({})) as Record<string, any>;
     if (!response.ok) throw new Error(String(payload.error || `Android emulator request failed (HTTP ${response.status}).`));
     return payload;
@@ -233,7 +234,7 @@ export async function executeAgentTool(request: AgentToolRequest): Promise<Recor
   }
 
   if (request.tool === 'android_emulator') {
-    return runAndroidEmulatorInstallLaunch(root, { apkPath: input.apkPath, packageName: input.packageName });
+    return runAndroidEmulatorInstallLaunch(root, { apkPath: input.apkPath, packageName: input.packageName }, fetch, request.signal);
   }
 
   if (request.tool === 'list_skills') {
