@@ -187,7 +187,7 @@ The focused regression command completed with 139 passing tests and zero failure
 
 ## v1.20.0 cross-platform command fixes
 
-- `npm start` now launches the TypeScript server through `tsx`, instead of asking Node 22 LTS to load `.ts` directly (which fails on Node 22.16 with `ERR_UNKNOWN_FILE_EXTENSION`).
+- `npm start` now launches the TypeScript server through `tsx`, instead of asking Node.js to load `.ts` directly. Supported Node.js versions are 20.19+ and 22.12+.
 - `npm run clean` now uses a Node.js filesystem script instead of POSIX `rm -rf`, making the clean command work on Windows as well as macOS/Linux.
 - Added a release-contract regression test for both command definitions.
 
@@ -199,18 +199,18 @@ The focused regression command completed with 139 passing tests and zero failure
 - This historical release remained an audit continuation; dependency-backed and hardware-backed release gates were not represented as passed.
 
 
-## v1.24.0 Windows preview packaging fix
+## Windows preview packaging fix (v1.24.0)
 
 - The portable Windows package now includes `@rolldown/binding-win32-x64-msvc`, required by Vite 8 on Windows x64.
 - A release-contract test verifies that the native binding exists in the lockfile and is included by the Windows packager.
 - This packaging contract is statically verified here; a real Windows launcher/preview run remains unverified until tested on Windows.
 
-## v1.24.0 Windows preview packaging hardening
+## Windows preview dependency hardening (v1.24.0)
 
 The portable Windows package now includes the Vite React/Tailwind config plugins and their required runtime dependency closure, including Tailwind's Windows x64 native Oxide package. Packaging now fails if a required dependency is missing or cannot be refreshed; it no longer silently skips or retains stale packages. See [the v1.24.0 deep audit](docs/LOCAL_GENERATION_DEEP_AUDIT_1.24.0.md).
 
 
-## v1.24.0 Windows build fail-closed hardening
+## Windows build fail-closed hardening (v1.24.0)
 
 The Windows build now checks every build, copy, and packaging command immediately, verifies required output artifacts before reporting success, and fails when Vite assets are missing or empty. Asset copies are SHA-256 verified. The packager preflights required files and validates the bundled Node runtime by content hash rather than file size, preventing equal-size stale runtimes from being accepted. See the [v1.24.0 deep audit](docs/LOCAL_GENERATION_DEEP_AUDIT_1.24.0.md).
 
