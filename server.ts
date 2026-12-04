@@ -251,6 +251,7 @@ function loadOllamaCloudKeyStore(): OllamaCloudKeyStore {
   const store: OllamaCloudKeyStore = { activeId: null, keys: [] };
   let migratedFromEnv = false;
   let needsProtectionRewrite = false;
+  let storeLoadFailed = false;
   try {
     const file = ollamaCloudKeysFile();
     if (fs.existsSync(file)) {
@@ -284,9 +285,11 @@ function loadOllamaCloudKeyStore(): OllamaCloudKeyStore {
       syncOllamaCloudEnvKey(store.keys[0].key);
     }
   } catch (error: any) {
+    storeLoadFailed = true;
     console.warn('[server] Could not read Ollama Cloud keys:', error?.message || error);
   }
   ollamaCloudKeyStore = store;
+  if (storeLoadFailed) throw new Error('Stored Ollama Cloud credentials could not be read; the existing credential file was left untouched.');
   if ((migratedFromEnv || needsProtectionRewrite) && !saveOllamaCloudKeyStore()) {
     throw new Error('Could not persist/protect the Ollama Cloud key; the legacy .env credential was left untouched.');
   }
@@ -7287,6 +7290,7 @@ function removeManagedApiKeysFromEnvFile(): void {
 function loadProviderKeyDb(): ProviderKeyDb {
   if (providerKeyDb) return providerKeyDb;
   let needsProtectionRewrite = false;
+  let storeLoadFailed = false;
   try {
     if (fs.existsSync(PROVIDER_KEYS_FILE)) {
       const serialized = fs.readFileSync(PROVIDER_KEYS_FILE, 'utf-8');
@@ -7295,9 +7299,12 @@ function loadProviderKeyDb(): ProviderKeyDb {
     } else {
       providerKeyDb = {};
     }
-  } catch {
+  } catch (error: any) {
+    storeLoadFailed = true;
+    console.warn('[server] Could not read provider_keys.json:', error?.message || error);
     providerKeyDb = {};
   }
+  if (storeLoadFailed) throw new Error('Stored provider credentials could not be read; the existing credential file was left untouched.');
 
   let migrated = false;
   for (const provider of SUPPORTED_API_KEY_NAMES) {
