@@ -7172,6 +7172,7 @@ app.get('/api/settings/keys', (req: Request, res: Response) => {
     // Return masked active credentials from TagAI's private key stores.
     // Loading the stores also migrates any legacy .env credentials and removes
     // those managed assignments from the working-directory .env file.
+    loadProviderKeyDb();
     for (const keyName of keyNames) {
       const value = resolveProviderKey(keyName);
       if (value && value.length > 4) {
