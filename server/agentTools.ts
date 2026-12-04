@@ -6,6 +6,7 @@ import { promisify } from 'util';
 import { assertWriteRoot, hasDeniedPathParts, resolveProjectTarget } from './paths.ts';
 import { writeProjectFilesTransaction } from './projectFiles.ts';
 import { indexProjectKnowledge, searchProjectKnowledge } from './localRag.ts';
+import { runIsolatedProjectCommand, type IsolatedCommand } from './isolatedExecution.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -31,7 +32,7 @@ export function buildAgentGitEnvironment(platform: NodeJS.Platform = process.pla
 }
 
 export type AgentPermissionMode = 'Ask' | 'Plan' | 'Auto';
-export type AgentToolName = 'list_files' | 'read_file' | 'search_text' | 'write_file' | 'git_status' | 'git_diff' | 'git_log' | 'rag_index' | 'rag_search' | 'list_skills' | 'read_skill';
+export type AgentToolName = 'list_files' | 'read_file' | 'search_text' | 'write_file' | 'git_status' | 'git_diff' | 'git_log' | 'rag_index' | 'rag_search' | 'list_skills' | 'read_skill' | 'run_check';
 export interface AgentToolRequest {
   projectPath: string;
   mode: AgentPermissionMode;
@@ -65,6 +66,7 @@ const TOOL_INPUT_KEYS: Record<AgentToolName, ReadonlySet<string>> = {
   rag_search: new Set(['query', 'topK']),
   list_skills: new Set(),
   read_skill: new Set(['name']),
+  run_check: new Set(['check']),
 };
 
 /** Revalidate untrusted model/tool JSON at the server boundary, independently of the UI parser. */
@@ -93,6 +95,7 @@ export function validateAgentToolInput(tool: AgentToolName, rawInput: unknown): 
   if (tool === 'write_file' && (!input.path || !Object.prototype.hasOwnProperty.call(input, 'content'))) throw new Error('write_file requires a relative path and string content.');
   if (tool === 'rag_search' && (!input.query?.trim() || (input.topK !== undefined && (!/^\d+$/.test(input.topK) || Number(input.topK) < 1 || Number(input.topK) > 10)))) throw new Error('rag_search requires a query and an optional topK from 1 to 10.');
   if (tool === 'read_skill' && (!input.name || !/^[a-z0-9][a-z0-9._-]{0,63}$/i.test(input.name))) throw new Error('read_skill requires a valid skill name.');
+  if (tool === 'run_check' && !['test', 'build', 'typecheck'].includes(input.check || '')) throw new Error('run_check requires check to be test, build, or typecheck.');
   return input;
 }
 
@@ -150,10 +153,14 @@ function walkFiles(root: string, maxFiles = MAX_SEARCH_FILES): string[] {
 
 export async function executeAgentTool(request: AgentToolRequest): Promise<Record<string, unknown>> {
   if (!request || typeof request.projectPath !== 'string' || !request.projectPath.trim()) throw new Error('A selected project path is required.');
-  if ((request.tool as string) === 'run_check') throw new Error('Automated project checks are disabled until TagAI provides an OS-level sandbox. Run checks manually in a trusted terminal.');
   requirePermission(request.mode, request.approved === true);
   const root = getProjectRoot(request.projectPath);
   const input = validateAgentToolInput(request.tool, request.input);
+
+  if (request.tool === 'run_check') {
+    const result = await runIsolatedProjectCommand({ projectPath: root, command: input.check as IsolatedCommand, signal: request.signal });
+    return { tool: request.tool, ...result };
+  }
 
   if (request.tool === 'list_skills') {
     const skillsRoot = path.join(root, '.tagai', 'skills');
