@@ -93,11 +93,15 @@ test('native approval helper uses no shell and fails closed on cancellation', ()
   assert.match(server, /approved: hostApproved/);
 });
 
-test('Windows managed credentials use per-user DPAPI protection', () => {
+test('managed credentials use Windows DPAPI and Linux Secret Service encryption', () => {
   assert.ok(secretStorage.includes('DataProtectionScope]::CurrentUser'));
   assert.ok(secretStorage.includes('ProtectedData]::Protect'));
   assert.ok(secretStorage.includes('ProtectedData]::Unprotect'));
-  assert.ok(server.includes('decodeSecretStoreJson(serialized)'));
+  assert.ok(secretStorage.includes('secret-tool'));
+  assert.ok(secretStorage.includes('aes-256-gcm'));
+  assert.ok(secretStorage.includes('SECRET_SERVICE_PREFIX'));
+  assert.ok(server.includes("decodeSecretStoreJson(serialized, 'ollama-cloud')"));
+  assert.ok(server.includes("decodeSecretStoreJson(serialized, 'provider-keys')"));
   assert.ok(server.includes('encodeSecretStoreJson(JSON.stringify(store'));
   assert.ok(server.includes('encodeSecretStoreJson(JSON.stringify(providerKeyDb'));
 });
