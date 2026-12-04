@@ -20,7 +20,7 @@ test('agent action parser validates Android emulator install and launch requests
   assert.deepEqual(parseAgentActionResponse(JSON.stringify({ tool: 'android_emulator', input: { operation: 'install_launch', apkPath: 'app/build/outputs/apk/debug/app-debug.apk', packageName: 'com.example.demo' } })), {
     done: false, tool: 'android_emulator', reason: '', input: { operation: 'install_launch', apkPath: 'app/build/outputs/apk/debug/app-debug.apk', packageName: 'com.example.demo' },
   });
-  assert.throws(() => parseAgentActionResponse(JSON.stringify({ tool: 'android_emulator', input: { operation: 'install_launch', apkPath: '../secret.apk', packageName: 'com.example.demo' } })), /valid package name/);
+  assert.throws(() => parseAgentActionResponse(JSON.stringify({ tool: 'android_emulator', input: { operation: 'install_launch', apkPath: '../secret.apk', packageName: 'com.example.demo' } })), /relative APK path/);
   assert.throws(() => parseAgentActionResponse(JSON.stringify({ tool: 'android_emulator', input: { operation: 'stop', apkPath: 'app.apk', packageName: 'com.example.demo' } })), /install_launch/);
   assert.deepEqual(parseAgentActionResponse(JSON.stringify({ tool: 'android_emulator', input: { operation: 'capture', sessionId: '123e4567-e89b-42d3-a456-426614174000' } })), {
     done: false, tool: 'android_emulator', reason: '', input: { operation: 'capture', sessionId: '123e4567-e89b-42d3-a456-426614174000' },
