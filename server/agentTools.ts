@@ -101,12 +101,12 @@ export function validateAgentToolInput(tool: AgentToolName, rawInput: unknown): 
   return input;
 }
 
-const ANDROID_PACKAGE_PATTERN = /^(?:[A-Za-z_][A-Za-z0-9_]*\\.)+[A-Za-z_][A-Za-z0-9_]*$/;
+const ANDROID_PACKAGE_PATTERN = /^(?:[A-Za-z_][A-Za-z0-9_]*\.)+[A-Za-z_][A-Za-z0-9_]*$/;
 
 function getAndroidEmulatorConfig(): { baseUrl: URL; owner: string } {
   const rawUrl = process.env.TAGAI_ANDROID_EMULATOR_URL || '';
   const owner = process.env.TAGAI_ANDROID_EMULATOR_OWNER || '';
-  if (!rawUrl || !owner || owner.length > 320 || /[\\r\\n]/.test(owner)) {
+  if (!rawUrl || !owner || owner.length > 320 || /[\r\n]/.test(owner)) {
     throw new Error('Android emulator is not configured. Set TAGAI_ANDROID_EMULATOR_URL and TAGAI_ANDROID_EMULATOR_OWNER on the TagAI server.');
   }
   let baseUrl: URL;
@@ -116,7 +116,7 @@ function getAndroidEmulatorConfig(): { baseUrl: URL; owner: string } {
       baseUrl.username || baseUrl.password || baseUrl.search || baseUrl.hash) {
     throw new Error('Android emulator URL must use HTTPS (or HTTP on loopback) and must not contain credentials, query strings, or fragments.');
   }
-  baseUrl.pathname = baseUrl.pathname.replace(/\\/+$/, '');
+  baseUrl.pathname = baseUrl.pathname.replace(/\/+$/, '');
   return { baseUrl, owner };
 }
 
@@ -161,10 +161,12 @@ export async function runAndroidEmulatorInstallLaunch(
     body: JSON.stringify({ packageName: input.packageName }),
   }, 45_000);
   if (launch.launched !== true) throw new Error('Android session manager did not confirm app launch.');
+  const expectedGatewayPath = `/session/${session.id}`;
+  const gatewayPath = session.gatewayPath === expectedGatewayPath ? session.gatewayPath : expectedGatewayPath;
   return {
     tool: 'android_emulator', success: true, operation: 'install_launch',
     sessionId: session.id, state: session.state || 'running',
-    gatewayUrl: new URL(String(session.gatewayPath || `/session/${session.id}`), baseUrl).toString(),
+    gatewayUrl: new URL(gatewayPath, baseUrl).toString(),
     packageName: input.packageName, apkBytes: stat.size,
     installed: true, launched: true,
   };
