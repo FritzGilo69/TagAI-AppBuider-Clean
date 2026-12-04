@@ -203,7 +203,6 @@ async function windowsApiRequest(url: string, token: string, init: RequestInit =
 export async function dispatchWindowsEmulatorRun(input: {
   sourceRepository: string; sourceRef: string; appPath: string; installMsi: string;
 }): Promise<Record<string, unknown>> {
-  const token = getWindowsEmulatorToken();
   if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(input.sourceRepository || '')) throw new Error('sourceRepository must be an owner/repository name.');
   if (!input.sourceRef || input.sourceRef.length > 255 || /[\\r\\n]/.test(input.sourceRef)) throw new Error('sourceRef must be a valid branch, tag, or commit reference.');
   const segments = String(input.appPath || '').split(/[\\/]+/);
@@ -213,6 +212,7 @@ export async function dispatchWindowsEmulatorRun(input: {
   const installMsi = input.installMsi === 'true';
   const extension = path.extname(input.appPath).toLowerCase();
   if (installMsi ? extension !== '.msi' : extension !== '.exe') throw new Error('The appPath extension must match installMsi (EXE launch or MSI install).');
+  const token = getWindowsEmulatorToken();
   const requestId = randomUUID();
   const workflowUrl = `https://github.com/${WINDOWS_EMULATOR_REPOSITORY}/actions/workflows/${WINDOWS_EMULATOR_WORKFLOW}`;
   const dispatchUrl = `https://api.github.com/repos/${WINDOWS_EMULATOR_REPOSITORY}/actions/workflows/${WINDOWS_EMULATOR_WORKFLOW}/dispatches`;
@@ -244,8 +244,8 @@ export async function dispatchWindowsEmulatorRun(input: {
 
 /** Read only the run belonging to the fixed Windows emulator workflow. */
 export async function getWindowsEmulatorRunStatus(runId: string): Promise<Record<string, unknown>> {
-  const token = getWindowsEmulatorToken();
   if (!/^\d{1,20}$/.test(runId || '')) throw new Error('runId must be a numeric GitHub Actions run ID.');
+  const token = getWindowsEmulatorToken();
   const run = await windowsApiRequest(`https://api.github.com/repos/${WINDOWS_EMULATOR_REPOSITORY}/actions/runs/${runId}`, token);
   const workflow = await windowsApiRequest(`https://api.github.com/repos/${WINDOWS_EMULATOR_REPOSITORY}/actions/workflows/${WINDOWS_EMULATOR_WORKFLOW}`, token);
   if (Number(run.workflow_id) !== Number(workflow.id)) throw new Error('The supplied run ID does not belong to the Windows emulator workflow.');
