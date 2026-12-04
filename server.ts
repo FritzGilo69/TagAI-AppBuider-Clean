@@ -618,7 +618,7 @@ async function ensureOllamaRunning(endpoint: string): Promise<boolean> {
   return false;
 }
 
-type ModelHealthStatus = 'online' | 'offline' | 'unconfigured';
+type ModelHealthStatus = 'online' | 'offline' | 'unconfigured' | 'unknown';
 
 type ModelHealthResult = {
   id: string;
@@ -862,7 +862,7 @@ function startModelHealthSweep(endpoint: string, force = false): ModelHealthSwee
         if (!gKey) {
           sweep.results.push(modelHealthResult(descriptor, 'unconfigured', false, 'Add GROQ_API_KEY in Model Hub → API Keys to use Groq models.'));
         } else {
-          sweep.results.push(modelHealthResult(descriptor, 'unverified', false, 'Groq API key is configured; model availability has not been probed.'));
+          sweep.results.push(modelHealthResult(descriptor, 'unknown', false, 'Groq API key is configured; model availability has not been probed.'));
         }
         continue;
       }
@@ -873,7 +873,7 @@ function startModelHealthSweep(endpoint: string, force = false): ModelHealthSwee
         if (!gKey) {
           sweep.results.push(modelHealthResult(descriptor, 'unconfigured', false, 'Add GEMINI_API_KEY in Model Hub → API Keys to use Google Gemini models.'));
         } else {
-          sweep.results.push(modelHealthResult(descriptor, 'unverified', false, 'Gemini API key is configured; model availability has not been probed.'));
+          sweep.results.push(modelHealthResult(descriptor, 'unknown', false, 'Gemini API key is configured; model availability has not been probed.'));
         }
         continue;
       }
@@ -885,7 +885,7 @@ function startModelHealthSweep(endpoint: string, force = false): ModelHealthSwee
         if (!cfId || !cfTok) {
           sweep.results.push(modelHealthResult(descriptor, 'unconfigured', false, 'Add CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN in Model Hub → API Keys.'));
         } else {
-          sweep.results.push(modelHealthResult(descriptor, 'unverified', false, 'Cloudflare credentials are configured; model availability has not been probed.'));
+          sweep.results.push(modelHealthResult(descriptor, 'unknown', false, 'Cloudflare credentials are configured; model availability has not been probed.'));
         }
         continue;
       }
@@ -896,7 +896,7 @@ function startModelHealthSweep(endpoint: string, force = false): ModelHealthSwee
         if (!ghTok) {
           sweep.results.push(modelHealthResult(descriptor, 'unconfigured', false, 'Add GITHUB_TOKEN in Model Hub → API Keys to use GitHub Models.'));
         } else {
-          sweep.results.push(modelHealthResult(descriptor, 'unverified', false, 'GitHub token is configured; model availability has not been probed.'));
+          sweep.results.push(modelHealthResult(descriptor, 'unknown', false, 'GitHub token is configured; model availability has not been probed.'));
         }
         continue;
       }
@@ -907,7 +907,7 @@ function startModelHealthSweep(endpoint: string, force = false): ModelHealthSwee
         if (!coKey) {
           sweep.results.push(modelHealthResult(descriptor, 'unconfigured', false, 'Add COHERE_API_KEY in Model Hub → API Keys to use Cohere models.'));
         } else {
-          sweep.results.push(modelHealthResult(descriptor, 'unverified', false, 'Cohere API key is configured; model availability has not been probed.'));
+          sweep.results.push(modelHealthResult(descriptor, 'unknown', false, 'Cohere API key is configured; model availability has not been probed.'));
         }
         continue;
       }
@@ -918,7 +918,7 @@ function startModelHealthSweep(endpoint: string, force = false): ModelHealthSwee
         if (!cbKey) {
           sweep.results.push(modelHealthResult(descriptor, 'unconfigured', false, 'Add CEREBRAS_API_KEY in Model Hub → API Keys to use Cerebras models.'));
         } else {
-          sweep.results.push(modelHealthResult(descriptor, 'unverified', false, 'Cerebras API key is configured; model availability has not been probed.'));
+          sweep.results.push(modelHealthResult(descriptor, 'unknown', false, 'Cerebras API key is configured; model availability has not been probed.'));
         }
         continue;
       }
@@ -929,7 +929,7 @@ function startModelHealthSweep(endpoint: string, force = false): ModelHealthSwee
         if (!orKey) {
           sweep.results.push(modelHealthResult(descriptor, 'unconfigured', false, 'Add OPENROUTER_API_KEY in Model Hub → API Keys to use OpenRouter models.'));
         } else {
-          sweep.results.push(modelHealthResult(descriptor, 'unverified', false, 'OpenRouter API key is configured; model availability has not been probed.'));
+          sweep.results.push(modelHealthResult(descriptor, 'unknown', false, 'OpenRouter API key is configured; model availability has not been probed.'));
         }
         continue;
       }
@@ -949,7 +949,7 @@ function startModelHealthSweep(endpoint: string, force = false): ModelHealthSwee
             name: installedName,
             provider: 'Ollama',
             isLocal: true,
-            status: 'unverified',
+            status: 'unknown',
             tested: false,
             reason: 'Installed in Ollama; model execution has not been probed.',
 
