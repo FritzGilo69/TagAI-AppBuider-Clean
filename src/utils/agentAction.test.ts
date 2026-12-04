@@ -28,6 +28,17 @@ test('agent action parser validates Android emulator install and launch requests
   assert.throws(() => parseAgentActionResponse(JSON.stringify({ tool: 'android_emulator', input: { operation: 'capture', sessionId: 'bad' } })), /valid session ID/);
 });
 
+test('agent action parser validates Windows Sandbox dispatch and status requests', () => {
+  assert.deepEqual(parseAgentActionResponse(JSON.stringify({ tool: 'windows_emulator', input: { operation: 'dispatch', sourceRepository: 'owner/demo', sourceRef: 'main', appPath: 'dist/setup.exe', installMsi: 'false' } })), {
+    done: false, tool: 'windows_emulator', reason: '', input: { operation: 'dispatch', sourceRepository: 'owner/demo', sourceRef: 'main', appPath: 'dist/setup.exe', installMsi: 'false' },
+  });
+  assert.deepEqual(parseAgentActionResponse(JSON.stringify({ tool: 'windows_emulator', input: { operation: 'status', runId: '1234567890' } })), {
+    done: false, tool: 'windows_emulator', reason: '', input: { operation: 'status', runId: '1234567890' },
+  });
+  assert.throws(() => parseAgentActionResponse(JSON.stringify({ tool: 'windows_emulator', input: { operation: 'dispatch', sourceRepository: 'owner/demo', sourceRef: 'main', appPath: '../secret.exe', installMsi: 'false' } })), /relative EXE\/MSI path/);
+  assert.throws(() => parseAgentActionResponse(JSON.stringify({ tool: 'windows_emulator', input: { operation: 'status', runId: 'not-a-run' } })), /numeric runId/);
+});
+
 test('agent action parser accepts only the fixed sandboxed verification commands', () => {
   assert.deepEqual(parseAgentActionResponse('{"tool":"run_check","input":{"check":"test"}}'), {
     done: false, tool: 'run_check', reason: '', input: { check: 'test' },
