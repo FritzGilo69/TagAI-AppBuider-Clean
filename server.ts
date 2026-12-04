@@ -248,6 +248,7 @@ function normalizeStoredKey(raw: any): StoredOllamaCloudKey | null {
 
 function loadOllamaCloudKeyStore(): OllamaCloudKeyStore {
   const store: OllamaCloudKeyStore = { activeId: null, keys: [] };
+  let migratedFromEnv = false;
   try {
     const file = ollamaCloudKeysFile();
     if (fs.existsSync(file)) {
@@ -265,6 +266,7 @@ function loadOllamaCloudKeyStore(): OllamaCloudKeyStore {
     // first managed key instead of silently continuing as a hidden fallback.
     const envKey = String(process.env.OLLAMA_API_KEY || '').trim();
     if (envKey && !envKey.startsWith('MY_') && !store.keys.some((entry) => entry.key === envKey)) {
+      migratedFromEnv = true;
       store.keys.push({
         id: `k-${Date.now().toString(36)}-imported`,
         name: 'Default',
@@ -281,6 +283,9 @@ function loadOllamaCloudKeyStore(): OllamaCloudKeyStore {
     console.warn('[server] Could not read Ollama Cloud keys:', error?.message || error);
   }
   ollamaCloudKeyStore = store;
+  if (migratedFromEnv && !saveOllamaCloudKeyStore()) {
+    throw new Error('Could not persist the migrated Ollama Cloud key; the legacy .env credential was left untouched.');
+  }
   return store;
 }
 
@@ -288,21 +293,23 @@ function getOllamaCloudKeyStore(): OllamaCloudKeyStore {
   return ollamaCloudKeyStore || loadOllamaCloudKeyStore();
 }
 
-function saveOllamaCloudKeyStore(): void {
+function saveOllamaCloudKeyStore(): boolean {
   const store = getOllamaCloudKeyStore();
   try {
     const temporaryFile = `${ollamaCloudKeysFile()}.tmp`;
     fs.writeFileSync(temporaryFile, JSON.stringify(store, null, 2), { encoding: 'utf-8', mode: 0o600 });
     try {
       fs.renameSync(temporaryFile, ollamaCloudKeysFile());
-      try { fs.chmodSync(ollamaCloudKeysFile(), 0o600); } catch { /* Windows ACLs govern access. */ }
     } catch {
       // Windows can refuse to rename over an open file; copy instead.
       fs.copyFileSync(temporaryFile, ollamaCloudKeysFile());
       fs.unlinkSync(temporaryFile);
     }
+    try { fs.chmodSync(ollamaCloudKeysFile(), 0o600); } catch { /* Windows ACLs govern access. */ }
+    return true;
   } catch (error: any) {
     console.warn('[server] Could not save Ollama Cloud keys:', error?.message || error);
+    return false;
   }
 }
 
@@ -7301,12 +7308,14 @@ function loadProviderKeyDb(): ProviderKeyDb {
     };
     migrated = true;
   }
-  if (migrated) saveProviderKeyDb();
+  if (migrated && !saveProviderKeyDb()) {
+    throw new Error('Could not persist migrated provider credentials; the legacy .env file was left untouched.');
+  }
   removeManagedApiKeysFromEnvFile();
   return providerKeyDb;
 }
 
-function saveProviderKeyDb(): void {
+function saveProviderKeyDb(): boolean {
   try {
     const tmp = `${PROVIDER_KEYS_FILE}.tmp`;
     fs.writeFileSync(tmp, JSON.stringify(providerKeyDb || {}, null, 2), { encoding: 'utf-8', mode: 0o600 });
@@ -7317,8 +7326,10 @@ function saveProviderKeyDb(): void {
       fs.unlinkSync(tmp);
     }
     try { fs.chmodSync(PROVIDER_KEYS_FILE, 0o600); } catch { /* Windows ACLs govern access. */ }
+    return true;
   } catch (e: any) {
     console.warn('[server] Could not save provider_keys.json:', e?.message);
+    return false;
   }
 }
 
