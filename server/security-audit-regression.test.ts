@@ -100,6 +100,9 @@ test('managed credentials use Windows DPAPI and Linux Secret Service encryption'
   assert.ok(secretStorage.includes('secret-tool'));
   assert.ok(secretStorage.includes('aes-256-gcm'));
   assert.ok(secretStorage.includes('SECRET_SERVICE_PREFIX'));
+  assert.ok(secretStorage.includes('MAC_KEYCHAIN_PREFIX'));
+  assert.ok(secretStorage.includes('keychain-secret.swift'));
+  assert.ok(secretStorage.includes('getMacSecretKey'));
   assert.ok(server.includes("decodeSecretStoreJson(serialized, 'ollama-cloud')"));
   assert.ok(server.includes("decodeSecretStoreJson(serialized, 'provider-keys')"));
   assert.ok(server.includes('encodeSecretStoreJson(JSON.stringify(store'));
