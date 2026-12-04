@@ -134,17 +134,19 @@ test('Ollama preflight uses shared memory estimation and does not invent a layer
 
 test('Agent page uses a real model response and does not simulate tool completion', () => {
   const agentPage = fs.readFileSync(path.join(process.cwd(), 'src/components/pages/AgentPage.tsx'), 'utf8');
-  assert.match(agentPage, /fetch\('\/api\/chat'/);
+  assert.match(agentPage, /fetchAgentModelWithRetry\('\/api\/chat'/);
   assert.match(agentPage, /parseAgentPlanResponse\(rawText\)/);
-  assert.match(agentPage, /Automated project execution is disabled until an OS-level sandbox is available/);
+  assert.match(agentPage, /run_check \{check\}/);
+  assert.match(agentPage, /Linux bubblewrap isolation backend/);
   assert.match(agentPage, /fetch\('\/api\/agent\/tool'/);
   assert.match(serverSource, /app\.post\('\/api\/agent\/tool'/);
   assert.match(serverSource, /controller\.abort\(\)/);
   assert.match(serverSource, /verifyProjectCheckpoint\(CHECKPOINTS_DIR, projectPath, projectId, checkpointId\)/);
   assert.match(agentPage, /permissionMode === 'Plan'/);
   assert.doesNotMatch(agentPage, /handleApproveStep|setTimeout\(/);
-  assert.doesNotMatch(agentPage, /run_check/);
-  assert.match(agentPage, /Automated checks were not run/);
+  assert.match(agentPage, /writesAwaitingVerification/);
+  assert.match(agentPage, /run_check/);
+  assert.match(agentPage, /Verified checks:/);
   assert.match(agentPage, /No plan steps are marked complete/);
   assert.doesNotMatch(agentPage, /status: 'completed'/);
   assert.match(agentPage, /checkpointId/);
@@ -152,7 +154,9 @@ test('Agent page uses a real model response and does not simulate tool completio
   assert.match(agentPage, /Execute plan with selected model \(Auto\)/);
   assert.match(agentPage, /aria-label="Agent model"/);
   assert.match(agentPage, /selectedAgentModelId/);
-  assert.match(agentPage, /list_skills, read_skill/);
+  assert.match(agentPage, /list_skills, read_skill, run_check/);
+  assert.match(agentPage, /runParallelSpecialistReviews/);
+  assert.match(agentPage, /fetchAgentModelWithRetry/);
   assert.match(agentPage, /parseAgentActionResponse\(raw\)/);
 });
 
