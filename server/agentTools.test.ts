@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import http from 'http';
+import { once } from 'events';
 import { buildAgentGitEnvironment, collectAgentTestFiles, executeAgentTool } from './agentTools.ts';
 import { registerWriteRoot } from './paths.ts';
 
@@ -15,6 +17,60 @@ function makeProject(): string {
   if ('status' in registered) throw new Error(registered.error);
   return root;
 }
+
+test('Android emulator tool creates a session, uploads the bounded APK, and launches the requested package', async () => {
+  const root = makeProject();
+  const previousUrl = process.env.TAGAI_ANDROID_EMULATOR_URL;
+  const previousOwner = process.env.TAGAI_ANDROID_EMULATOR_OWNER;
+  const sessionId = '123e4567-e89b-42d3-a456-426614174000';
+  const uploaded: Buffer[] = [];
+  let launchedPackage = '';
+  const mock = http.createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(Buffer.from(chunk));
+    if (req.headers['x-authenticated-user'] !== 'tagai-test-owner') {
+      res.writeHead(401).end(JSON.stringify({ error: 'missing owner' }));
+      return;
+    }
+    if (req.url === '/control/sessions' && req.method === 'POST') {
+      res.writeHead(201, { 'content-type': 'application/json' }).end(JSON.stringify({ id: sessionId, state: 'running', gatewayPath: `/session/${sessionId}` }));
+      return;
+    }
+    if (req.url === `/control/sessions/${sessionId}/apk` && req.method === 'POST') {
+      uploaded.push(Buffer.concat(chunks));
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ installed: true }));
+      return;
+    }
+    if (req.url === `/control/sessions/${sessionId}/launch` && req.method === 'POST') {
+      launchedPackage = JSON.parse(Buffer.concat(chunks).toString('utf8')).packageName;
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ launched: true }));
+      return;
+    }
+    res.writeHead(404).end(JSON.stringify({ error: 'not found' }));
+  });
+  try {
+    fs.writeFileSync(path.join(root, 'demo.apk'), 'bounded-test-apk');
+    mock.listen(0, '127.0.0.1');
+    await once(mock, 'listening');
+    const address = mock.address();
+    if (!address || typeof address === 'string') throw new Error('Mock Android server did not bind a TCP port.');
+    process.env.TAGAI_ANDROID_EMULATOR_URL = `http://127.0.0.1:${address.port}`;
+    process.env.TAGAI_ANDROID_EMULATOR_OWNER = 'tagai-test-owner';
+    const result = await executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'android_emulator', input: { operation: 'install_launch', apkPath: 'demo.apk', packageName: 'com.example.demo' } });
+    assert.equal(result.success, true);
+    assert.equal(result.sessionId, sessionId);
+    assert.equal(result.launched, true);
+    assert.equal(result.gatewayUrl, `http://127.0.0.1:${address.port}/session/${sessionId}`);
+    assert.equal(uploaded.length, 1);
+    assert.equal(uploaded[0].toString(), 'bounded-test-apk');
+    assert.equal(launchedPackage, 'com.example.demo');
+  } finally {
+    mock.close();
+    if (previousUrl === undefined) delete process.env.TAGAI_ANDROID_EMULATOR_URL; else process.env.TAGAI_ANDROID_EMULATOR_URL = previousUrl;
+    if (previousOwner === undefined) delete process.env.TAGAI_ANDROID_EMULATOR_OWNER; else process.env.TAGAI_ANDROID_EMULATOR_OWNER = previousOwner;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
 
 test('Android emulator tool validates package names and transport before network access', async () => {
   const root = makeProject();
