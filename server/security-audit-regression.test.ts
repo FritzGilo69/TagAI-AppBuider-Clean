@@ -49,6 +49,15 @@ test('model health sweep is observational and does not fabricate latency', () =>
   assert.match(sweep, /'unknown', false/);
 });
 
+test('Pollinations health is not reported online without a live availability probe', () => {
+  const start = server.indexOf("if (descriptor.provider === 'Pollinations AI')");
+  const end = server.indexOf("if (descriptor.provider === 'OpenCode Zen')", start);
+  assert.ok(start >= 0 && end > start, 'Pollinations health branch should exist');
+  const branch = server.slice(start, end);
+  assert.match(branch, /modelHealthResult\(descriptor, 'unknown', false/);
+  assert.doesNotMatch(branch, /modelHealthResult\(descriptor, 'online', true/);
+});
+
 test('Ollama endpoint normalization rejects non-loopback hosts', () => {
   const start = server.indexOf('function normalizeOllamaEndpoint');
   const end = server.indexOf('\nfunction normalizeModelRequestTimeoutMs', start);
