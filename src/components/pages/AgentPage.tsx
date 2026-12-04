@@ -217,10 +217,10 @@ export const AgentPage: React.FC = () => {
       setExecutionLog([...log]);
     };
     let lastModelUsed = modelName;
-    const requestModel = async (prompt: string) => {
+    const requestModel = async (prompt: string, preferredModel = agentModel) => {
       const candidates = [
-        agentModel,
-        ...agentModels.filter((candidate) => candidate.id !== agentModel.id && candidate.provider !== agentModel.provider),
+        preferredModel,
+        ...agentModels.filter((candidate) => candidate.id !== preferredModel.id && candidate.provider !== preferredModel.provider),
       ].slice(0, 3);
       let lastError: Error | null = null;
       for (let index = 0; index < candidates.length; index += 1) {
@@ -312,10 +312,20 @@ export const AgentPage: React.FC = () => {
 
       const inventory = await callTool('list_files', {});
       const inventoryText = (inventory.files || []).slice(0, 100).join('\n');
-      appendLog('Launching architecture, implementation/test, and security specialists in parallel (read-only)...');
-      const specialistReviews = await runParallelSpecialistReviews(lastMission, inventoryText, async (_role, prompt) => requestModel(prompt));
+      const alternateSpecialistModels = agentModels.filter((candidate) => candidate.id !== agentModel.id && candidate.provider !== agentModel.provider);
+      const implementationSpecialistModel = alternateSpecialistModels[0] || agentModel;
+      const securitySpecialistModel = alternateSpecialistModels.find((candidate) => candidate.provider !== implementationSpecialistModel.provider) ||
+        alternateSpecialistModels.find((candidate) => candidate.id !== implementationSpecialistModel.id) || agentModel;
+      const specialistModelByRole = {
+        architect: agentModel,
+        implementation: implementationSpecialistModel,
+        security: securitySpecialistModel,
+      };
+      appendLog('Launching architecture, implementation/test, and security specialists concurrently; alternate configured providers are used when available (read-only)...');
+      const specialistReviews = await runParallelSpecialistReviews(lastMission, inventoryText, async (role, prompt) => requestModel(prompt, specialistModelByRole[role]));
       for (const review of specialistReviews) {
-        appendLog(review.error ? `Specialist ${review.role} unavailable: ${review.error}` : `Specialist ${review.role} review received.`);
+        const assignedModel = specialistModelByRole[review.role];
+        appendLog(review.error ? `Specialist ${review.role} unavailable: ${review.error}` : `Specialist ${review.role} review received via ${assignedModel.provider}/${assignedModel.name}.`);
       }
       let history = `Project file inventory (first 100 paths):\n${inventoryText}\n\nPARALLEL SPECIALIST REVIEWS (advisory only):\n${specialistReviews.map((review) => `[${review.role}] ${review.error || review.findings}`).join('\n\n')}`;
       let finalSummary = '';
