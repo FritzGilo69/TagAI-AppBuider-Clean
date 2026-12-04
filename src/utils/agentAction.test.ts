@@ -16,8 +16,12 @@ test('agent action parser rejects arbitrary tools, malformed JSON, and unsafe wr
   assert.throws(() => parseAgentActionResponse('x'.repeat(24_001)), /24 KB safety limit/);
 });
 
-test('agent action parser rejects run_check until sandboxed execution is implemented', () => {
-  assert.throws(() => parseAgentActionResponse('{"tool":"run_check","input":{"check":"test"}}'), /not in TagAI/);
+test('agent action parser accepts only the fixed sandboxed verification commands', () => {
+  assert.deepEqual(parseAgentActionResponse('{"tool":"run_check","input":{"check":"test"}}'), {
+    done: false, tool: 'run_check', reason: '', input: { check: 'test' },
+  });
+  assert.throws(() => parseAgentActionResponse('{"tool":"run_check","input":{"check":"install"}}'), /check to be test, build, or typecheck/);
+  assert.throws(() => parseAgentActionResponse('{"tool":"run_check","input":{"check":"test","command":"whoami"}}'), /Unexpected input field/);
 });
 
 
