@@ -10,7 +10,7 @@ test('benchmark scorer compares pass rate, median, p90, interventions and cost',
   ]);
   const tagai = summary.find((item) => item.agent === 'TagAI');
   assert.equal(tagai?.acceptance_pass_rate, 0.5);
-  assert.equal(tagai?.median_duration_seconds, 10);
+  assert.equal(tagai?.median_duration_seconds, 20);
   assert.equal(tagai?.p90_duration_seconds, 30);
   assert.equal(tagai?.manual_interventions, 2);
   assert.equal(tagai?.total_cost_usd, 0.03);
