@@ -216,28 +216,61 @@ export const AgentPage: React.FC = () => {
       log.push(line);
       setExecutionLog([...log]);
     };
+    let lastModelUsed = modelName;
     const requestModel = async (prompt: string) => {
-      const response = await fetchAgentModelWithRetry('/api/chat', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
-        body: JSON.stringify({
-          message: prompt, model: modelName, provider: agentModel.provider, workspace: 'chat', history: [],
-          options: {
-            requestTimeoutMs: 180000,
-            ollamaEndpoint: readSetting('tagai_ollama_endpoint', 'http://127.0.0.1:11434'),
-            directLocalConnection: readSetting('tagai_direct_local_enabled', 'false') === 'true',
-            directEndpoint: readSetting('tagai_direct_local_endpoint', 'http://127.0.0.1:11434'),
-            directProtocol: readSetting('tagai_direct_local_protocol', 'auto'),
-            hwOptions: {
-              numGpu: Number.isInteger(Number(readSetting('hw_num_gpu', '-1'))) ? Number(readSetting('hw_num_gpu', '-1')) : -1,
-              numCtx: Number(readSetting('hw_num_ctx', '4096')) > 0 ? Number(readSetting('hw_num_ctx', '4096')) : 4096,
-            },
-          },
-        }),
-      });
-      const payload = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(payload?.error || `Agent model request failed (HTTP ${response.status}).`);
-      return String(payload?.text || payload?.message || '').trim();
+      const candidates = [
+        agentModel,
+        ...agentModels.filter((candidate) => candidate.id !== agentModel.id && candidate.provider !== agentModel.provider),
+      ].slice(0, 3);
+      let lastError: Error | null = null;
+      for (let index = 0; index < candidates.length; index += 1) {
+        const candidate = candidates[index];
+        try {
+          const response = await fetchAgentModelWithRetry('/api/chat', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
+            body: JSON.stringify({
+              message: prompt, model: candidate.name, provider: candidate.provider, workspace: 'chat', history: [],
+              options: {
+                requestTimeoutMs: 180000,
+                ollamaEndpoint: readSetting('tagai_ollama_endpoint', 'http://127.0.0.1:11434'),
+                directLocalConnection: readSetting('tagai_direct_local_enabled', 'false') === 'true',
+                directEndpoint: readSetting('tagai_direct_local_endpoint', 'http://127.0.0.1:11434'),
+                directProtocol: readSetting('tagai_direct_local_protocol', 'auto'),
+                hwOptions: {
+                  numGpu: Number.isInteger(Number(readSetting('hw_num_gpu', '-1'))) ? Number(readSetting('hw_num_gpu', '-1')) : -1,
+                  numCtx: Number(readSetting('hw_num_ctx', '4096')) > 0 ? Number(readSetting('hw_num_ctx', '4096')) : 4096,
+                },
+              },
+            }),
+          });
+          const payload = await response.json().catch(() => ({}));
+          if (!response.ok) {
+            const error = new Error(payload?.error || `Agent model request failed (HTTP ${response.status}).`);
+            const canFailOver = response.status === 401 || response.status === 403 || response.status === 404 ||
+              response.status === 408 || response.status === 425 || response.status === 429 || response.status >= 500;
+            if (canFailOver && index < candidates.length - 1) {
+              lastError = error;
+              appendLog(`Model route ${candidate.provider}/${candidate.name} failed (HTTP ${response.status}); trying another configured provider.`);
+              continue;
+            }
+            throw error;
+          }
+          if (candidate.id !== agentModel.id) {
+            lastModelUsed = candidate.name;
+            appendLog(`Model fallback selected ${candidate.provider}/${candidate.name} after the primary route failed.`);
+          } else {
+            lastModelUsed = candidate.name;
+          }
+          return String(payload?.text || payload?.message || '').trim();
+        } catch (error: any) {
+          if (error?.name === 'AbortError' || controller.signal.aborted || index === candidates.length - 1) throw error;
+          lastError = error instanceof Error ? error : new Error(String(error));
+          appendLog(`Model route ${candidate.provider}/${candidate.name} failed before a response; trying another configured provider.`);
+        }
+      }
+      throw lastError || new Error('No configured model route completed the request.');
     };
+
     const requestActionWithRepair = async (prompt: string) => {
       const raw = await requestModel(prompt);
       try {
@@ -333,7 +366,7 @@ export const AgentPage: React.FC = () => {
       }
       if (!finalSummary) throw new Error('The Agent reached its sixteen-action limit without completing and verifying the task. Changes will be rolled back.');
       setPlannerStatus(`Agent stopped after ${executedActions} tool action(s), including ${changedFiles} file write(s), and ${specialistReviews.length} parallel specialist review(s). Checks: ${completedChecks.length ? completedChecks.join(', ') : 'none completed'}. Checkpoint ${checkpointId} retained.`);
-      setConversation((prev) => [...prev, { id: `a-${Date.now()}`, chatId: 'agent', sender: 'assistant', text: `Agent stopped after ${executedActions} tool action(s).\n\nModel summary: ${finalSummary}\n\nNo plan steps are marked complete solely from the model summary. Verified checks: ${completedChecks.length ? completedChecks.join(', ') : 'none'}. Any checks not listed here remain unverified.\n\nActions performed: ${log.join('\n')}\n\nRecovery checkpoint: ${checkpointId}`, timestamp: 'Just now', modelName, provider: modelProvider }]);
+      setConversation((prev) => [...prev, { id: `a-${Date.now()}`, chatId: 'agent', sender: 'assistant', text: `Agent stopped after ${executedActions} tool action(s).\n\nModel summary: ${finalSummary}\n\nModel used: ${lastModelUsed}\n\nNo plan steps are marked complete solely from the model summary. Verified checks: ${completedChecks.length ? completedChecks.join(', ') : 'none'}. Any checks not listed here remain unverified.\n\nActions performed: ${log.join('\n')}\n\nRecovery checkpoint: ${checkpointId}`, timestamp: 'Just now', modelName, provider: modelProvider }]);
       // Do not mark every plan item complete from a model-authored summary.
       // Plan steps remain pending until a separate, explicit acceptance check maps them to verified evidence.
     } catch (error: any) {
