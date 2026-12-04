@@ -122,3 +122,12 @@ test('credential and env writes use rollback-safe atomic replacement', () => {
   assert.match(server, /atomicReplaceFile\(temporaryFile, ollamaCloudKeysFile\(\)\)/);
   assert.match(server, /atomicReplaceFile\(tmp, PROVIDER_KEYS_FILE\)/);
 });
+
+test('Tailwind browser source import has a locked production dependency', () => {
+  assert.ok(packageJson.dependencies['@tailwindcss/browser']);
+  assert.equal(
+    lock.packages[''].dependencies['@tailwindcss/browser'],
+    packageJson.dependencies['@tailwindcss/browser'],
+  );
+  assert.ok(lock.packages['node_modules/@tailwindcss/browser']);
+});
