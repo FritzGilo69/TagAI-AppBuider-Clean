@@ -36,7 +36,7 @@ The Agent can discover skills with `list_skills` and load a relevant workflow wi
 
 ## Requirements
 
-- Node.js 22 LTS (or a compatible version supported by the dependencies)
+- Node.js 20.19+ or 22.12+ (Node.js 22 LTS recommended)
 - npm
 - Optional: Ollama for local model inference
 
@@ -199,18 +199,20 @@ The focused regression command completed with 139 passing tests and zero failure
 - This historical release remained an audit continuation; dependency-backed and hardware-backed release gates were not represented as passed.
 
 
-## Windows preview packaging fix (v1.24.0)
+## v1.24.0 Windows hardening
+
+### Preview packaging fix
 
 - The portable Windows package now includes `@rolldown/binding-win32-x64-msvc`, required by Vite 8 on Windows x64.
 - A release-contract test verifies that the native binding exists in the lockfile and is included by the Windows packager.
 - This packaging contract is statically verified here; a real Windows launcher/preview run remains unverified until tested on Windows.
 
-## Windows preview dependency hardening (v1.24.0)
+### Preview dependency hardening
 
 The portable Windows package now includes the Vite React/Tailwind config plugins and their required runtime dependency closure, including Tailwind's Windows x64 native Oxide package. Packaging now fails if a required dependency is missing or cannot be refreshed; it no longer silently skips or retains stale packages. See [the v1.24.0 deep audit](docs/LOCAL_GENERATION_DEEP_AUDIT_1.24.0.md).
 
 
-## Windows build fail-closed hardening (v1.24.0)
+### Fail-closed Windows build hardening
 
 The Windows build now checks every build, copy, and packaging command immediately, verifies required output artifacts before reporting success, and fails when Vite assets are missing or empty. Asset copies are SHA-256 verified. The packager preflights required files and validates the bundled Node runtime by content hash rather than file size, preventing equal-size stale runtimes from being accepted. See the [v1.24.0 deep audit](docs/LOCAL_GENERATION_DEEP_AUDIT_1.24.0.md).
 
