@@ -6,6 +6,7 @@ import test from 'node:test';
 const root = process.cwd();
 const server = fs.readFileSync(path.join(root, 'server.ts'), 'utf8');
 const hostApproval = fs.readFileSync(path.join(root, 'server', 'hostApproval.ts'), 'utf8');
+const secretStorage = fs.readFileSync(path.join(root, 'server', 'secretStorage.ts'), 'utf8');
 const packageJson = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 const lock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8'));
 
@@ -88,4 +89,23 @@ test('native approval helper uses no shell and fails closed on cancellation', ()
   assert.equal(hostApproval.includes('exec('), false);
   assert.match(hostApproval, /return false;/);
   assert.match(server, /approved: hostApproved/);
+});
+
+test('Windows managed credentials use per-user DPAPI protection', () => {
+  assert.ok(secretStorage.includes('DataProtectionScope]::CurrentUser'));
+  assert.ok(secretStorage.includes('ProtectedData]::Protect'));
+  assert.ok(secretStorage.includes('ProtectedData]::Unprotect'));
+  assert.ok(server.includes('decodeSecretStoreJson(serialized)'));
+  assert.ok(server.includes('encodeSecretStoreJson(JSON.stringify(store'));
+  assert.ok(server.includes('encodeSecretStoreJson(JSON.stringify(providerKeyDb'));
+});
+
+test('legacy .env credentials are not removed before both stores persist', () => {
+  const ollamaMigration = server.indexOf('if ((migratedFromEnv || needsProtectionRewrite)');
+  const providerMigration = server.indexOf('if ((migrated || needsProtectionRewrite)');
+  const removeLegacy = server.indexOf('removeManagedApiKeysFromEnvFile();', providerMigration);
+  assert.ok(ollamaMigration >= 0);
+  assert.ok(providerMigration >= 0);
+  assert.ok(removeLegacy > providerMigration);
+  assert.ok(server.slice(providerMigration, removeLegacy).includes('!saveProviderKeyDb()'));
 });
