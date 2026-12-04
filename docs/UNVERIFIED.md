@@ -9,6 +9,7 @@ Per Stage 1 rules, any API limits, exact provider rate bounds, or unverified env
 | Groq Rate Limits | Varies per model (e.g. 30 RPM / 14,400 RPD for llama-3.1-8b-instant) | Unverified | Reads `x-ratelimit-*` headers when present, otherwise relies on conservative local counter |
 | Cloudflare Workers AI | 10,000 neurons/day free tier | Unverified | Flagged as unverified; requires Cloudflare Account ID & API Token |
 | Google Drive / OneDrive Sync | OAuth scopes and client-side web redirect compatibility in iframe | Unverified | Cloud sync chip hidden until Stage 15 |
+| Groq / Gemini / Cerebras / OpenRouter health | Authenticated model-catalog endpoints | Catalog reachability is probed with a bounded timeout; inference, selected-model availability, quotas, and rate limits remain unverified | API credentials are sent only in headers; HTTP status and reachability are reported without claiming inference success |
 
 ## Runtime isolation verification
 
