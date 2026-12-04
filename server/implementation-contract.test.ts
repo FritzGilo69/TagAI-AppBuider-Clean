@@ -155,6 +155,9 @@ test('Agent page uses a real model response and does not simulate tool completio
   assert.match(agentPage, /aria-label="Agent model"/);
   assert.match(agentPage, /selectedAgentModelId/);
   assert.match(agentPage, /list_skills, read_skill, run_check/);
+  assert.match(agentPage, /android_emulator capture/);
+  assert.match(agentPage, /windows_emulator dispatch/);
+  assert.match(agentPage, /capabilities\.vision/);
   assert.match(agentPage, /runParallelSpecialistReviews/);
   assert.match(agentPage, /specialistModelByRole/);
   assert.match(agentPage, /alternateSpecialistModels/);
