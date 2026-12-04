@@ -132,6 +132,9 @@ app.post('/api/agent/tool', async (req: Request, res: Response) => {
   res.on('close', () => { if (!res.writableEnded) controller.abort(); });
   try {
     const projectPath = String(req.body?.projectPath || '');
+    if (['android_emulator', 'windows_emulator'].includes(String(req.body?.tool || '')) && !isLoopbackAddress(req.socket.remoteAddress ?? undefined)) {
+      return res.status(403).json({ success: false, error: 'Emulator control is restricted to the TagAI host computer.' });
+    }
     let hostApproved = false;
     if (req.body?.tool === 'write_file') {
       const relativePath = String(req.body?.input?.path || '');
