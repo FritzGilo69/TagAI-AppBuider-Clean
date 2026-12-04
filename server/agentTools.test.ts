@@ -46,6 +46,15 @@ test('Android emulator tool creates a session, uploads the bounded APK, and laun
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ launched: true }));
       return;
     }
+    if (req.url === `/control/sessions/${sessionId}/screenshot` && req.method === 'GET') {
+      const png = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.from('screenshot')]);
+      res.writeHead(200, { 'content-type': 'image/png', 'content-length': png.length }).end(png);
+      return;
+    }
+    if (req.url === `/control/sessions/${sessionId}/ui-hierarchy` && req.method === 'GET') {
+      res.writeHead(200, { 'content-type': 'application/xml' }).end('<hierarchy><node text="Welcome"/></hierarchy>');
+      return;
+    }
     res.writeHead(404).end(JSON.stringify({ error: 'not found' }));
   });
   try {
@@ -64,6 +73,10 @@ test('Android emulator tool creates a session, uploads the bounded APK, and laun
     assert.equal(uploaded.length, 1);
     assert.equal(uploaded[0].toString(), 'bounded-test-apk');
     assert.equal(launchedPackage, 'com.example.demo');
+    const visual = await executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'android_emulator', input: { operation: 'capture', sessionId } });
+    assert.equal(visual.success, true);
+    assert.match(String(visual.imageDataUrl), /^data:image\/png;base64,/);
+    assert.match(String(visual.uiHierarchy), /Welcome/);
   } finally {
     mock.close();
     if (previousUrl === undefined) delete process.env.TAGAI_ANDROID_EMULATOR_URL; else process.env.TAGAI_ANDROID_EMULATOR_URL = previousUrl;
