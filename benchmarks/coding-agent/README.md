@@ -73,6 +73,8 @@ Store one JSON record per run. Example:
 
 Do not publish a winner unless all required task categories have comparable, independently verified results. Missing provider costs or unsupported runtime checks must be reported as missing, not estimated.
 
+After collecting run records in a JSON array, summarize the comparison with `node benchmarks/coding-agent/score.mjs runs.json`. The scorer reports pass rate, median/p90 duration, interventions, rollbacks, tool/model request counts, and measured token/cost totals without inventing missing values.
+
 ## Current execution blockers
 
 - The GitHub Actions runners available to this workflow do not expose the user's configured provider credentials or local Ollama model, so a real model-to-model benchmark cannot be truthfully run from CI without a dedicated benchmark environment.
