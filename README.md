@@ -98,7 +98,7 @@ Copy the shipped `.env.example` to `.env` as a template; fill only the values yo
 
 ## Security
 
-TagAI can run local project processes and should be treated as a trusted local application. Keep it bound to localhost unless network access is intentionally enabled. Do not run untrusted generated scripts or expose the service to public networks.
+TagAI can run local project processes and should be treated as a trusted local application. Keep it bound to localhost unless network access is intentionally enabled. Do not run untrusted generated scripts or expose the service to public networks. Managed provider credentials are migrated out of the project `.env` file into TagAI's private data store. On Windows, those stores are encrypted with the current user's DPAPI profile; on other platforms they use restrictive file permissions but are not encrypted at rest yet. Protect the operating-system account that owns the TagAI data directory.
 
 ## Local AI Video Generation (v1.6.0)
 
