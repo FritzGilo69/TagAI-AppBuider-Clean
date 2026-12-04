@@ -282,8 +282,9 @@ function loadOllamaCloudKeyStore(): OllamaCloudKeyStore {
 
     if (!store.activeId && store.keys.length > 0) {
       store.activeId = store.keys[0].id;
-      syncOllamaCloudEnvKey(store.keys[0].key);
     }
+    const activeKey = store.keys.find((entry) => entry.id === store.activeId)?.key || null;
+    syncOllamaCloudEnvKey(activeKey);
   } catch (error: any) {
     storeLoadFailed = true;
     console.warn('[server] Could not read Ollama Cloud keys:', error?.message || error);
@@ -7326,6 +7327,16 @@ function loadProviderKeyDb(): ProviderKeyDb {
   }
   if ((migrated || needsProtectionRewrite) && !saveProviderKeyDb()) {
     throw new Error('Could not persist/protect migrated provider credentials; the legacy .env file was left untouched.');
+  }
+  // Restore the active credentials into this process for existing adapters
+  // that consume process.env directly. The persistent source remains the
+  // protected private key store; nothing is written back to .env.
+  for (const provider of SUPPORTED_API_KEY_NAMES) {
+    if (provider === 'OLLAMA_API_KEY') continue;
+    const store = providerKeyDb[provider];
+    const activeKey = store?.keys?.find((entry) => entry.id === store.activeId)?.key;
+    if (activeKey && !activeKey.startsWith('MY_')) process.env[provider] = activeKey;
+    else if (store) delete process.env[provider];
   }
   removeManagedApiKeysFromEnvFile();
   return providerKeyDb;
