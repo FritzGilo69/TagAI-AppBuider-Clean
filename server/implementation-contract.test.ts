@@ -157,6 +157,9 @@ test('Agent page uses a real model response and does not simulate tool completio
   assert.match(agentPage, /list_skills, read_skill, run_check/);
   assert.match(agentPage, /runParallelSpecialistReviews/);
   assert.match(agentPage, /fetchAgentModelWithRetry/);
+  assert.match(agentPage, /requestActionWithRepair/);
+  assert.match(agentPage, /schema-only correction/);
+  assert.match(agentPage, /Completion rejected: a successful isolated check is required/);
   assert.match(agentPage, /parseAgentActionResponse\(raw\)/);
 });
 
