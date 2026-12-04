@@ -57,7 +57,7 @@ import { createLocalGenerationRouter } from './server/localGenerationRouter.ts';
 import { executeAgentTool } from './server/agentTools.ts';
 import { confirmAgentWriteOnHost } from './server/hostApproval.ts';
 import { handleMcpRequest } from './server/mcpServer.ts';
-import { decodeSecretStoreJson, encodeSecretStoreJson, isSecretStoreEncrypted, shouldProtectSecretStore } from './server/secretStorage.ts';
+import { decodeSecretStoreJson, encodeSecretStoreJson, shouldProtectSecretStore } from './server/secretStorage.ts';
 import { readOpenAICompatibleStream } from './server/openAIStream.ts';
 import { readJsonEventStream } from './server/jsonEventStream.ts';
 import { readOllamaNdjsonStream } from './server/ollamaNdjsonStream.ts';
