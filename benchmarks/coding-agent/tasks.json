@@ -1,0 +1,8 @@
+[
+  {"id":"bugfix-regression","category":"correctness","repeat":5},
+  {"id":"feature-implementation","category":"implementation","repeat":5},
+  {"id":"refactor-preservation","category":"regression","repeat":5},
+  {"id":"security-boundary","category":"security","repeat":5},
+  {"id":"visual-ui","category":"visual","repeat":5},
+  {"id":"cross-platform","category":"runtime","repeat":5}
+]
