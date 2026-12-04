@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
+import { randomUUID } from 'crypto';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { assertWriteRoot, hasDeniedPathParts, resolveProjectTarget } from './paths.ts';
@@ -32,7 +33,7 @@ export function buildAgentGitEnvironment(platform: NodeJS.Platform = process.pla
 }
 
 export type AgentPermissionMode = 'Ask' | 'Plan' | 'Auto';
-export type AgentToolName = 'list_files' | 'read_file' | 'search_text' | 'write_file' | 'git_status' | 'git_diff' | 'git_log' | 'rag_index' | 'rag_search' | 'list_skills' | 'read_skill' | 'run_check' | 'android_emulator';
+export type AgentToolName = 'list_files' | 'read_file' | 'search_text' | 'write_file' | 'git_status' | 'git_diff' | 'git_log' | 'rag_index' | 'rag_search' | 'list_skills' | 'read_skill' | 'run_check' | 'android_emulator' | 'windows_emulator';
 export interface AgentToolRequest {
   projectPath: string;
   mode: AgentPermissionMode;
@@ -68,6 +69,7 @@ const TOOL_INPUT_KEYS: Record<AgentToolName, ReadonlySet<string>> = {
   read_skill: new Set(['name']),
   run_check: new Set(['check']),
   android_emulator: new Set(['operation', 'apkPath', 'packageName', 'sessionId']),
+  windows_emulator: new Set(['operation', 'sourceRepository', 'sourceRef', 'appPath', 'installMsi', 'runId']),
 };
 
 /** Revalidate untrusted model/tool JSON at the server boundary, independently of the UI parser. */
@@ -85,7 +87,7 @@ export function validateAgentToolInput(tool: AgentToolName, rawInput: unknown): 
     if (key === '__proto__' || key === 'prototype' || key === 'constructor') throw new Error('Unsafe agent tool input property.');
     if (!allowed.has(key)) throw new Error(`Unexpected input field for ${tool}: ${key}.`);
     if (typeof value !== 'string') throw new Error(`Agent tool input ${key} must be text.`);
-    const maxLength = key === 'content' ? 512 * 1024 : key === 'path' || key === 'apkPath' ? 500 : key === 'name' ? 64 : key === 'query' ? 1000 : key === 'packageName' ? 255 : key === 'sessionId' ? 36 : key === 'operation' ? 32 : 12;
+    const maxLength = key === 'content' ? 512 * 1024 : key === 'path' || key === 'apkPath' ? 500 : key === 'name' ? 64 : key === 'query' ? 1000 : key === 'packageName' ? 255 : key === 'sessionId' ? 36 : key === 'operation' ? 32 : key === 'sourceRepository' ? 200 : key === 'sourceRef' ? 255 : key === 'appPath' ? 500 : key === 'installMsi' ? 5 : key === 'runId' ? 20 : 12;
     if (value.length > maxLength) throw new Error(`Agent tool input ${key} exceeds its ${maxLength}-character limit.`);
     input[key] = value;
   }
@@ -100,6 +102,9 @@ export function validateAgentToolInput(tool: AgentToolName, rawInput: unknown): 
   if (tool === 'android_emulator' && input.operation === 'install_launch' && (!input.apkPath || !input.packageName)) throw new Error('android_emulator install_launch requires apkPath and packageName.');
   if (tool === 'android_emulator' && input.operation === 'capture' && !input.sessionId) throw new Error('android_emulator capture requires sessionId.');
   if (tool === 'android_emulator' && !['install_launch', 'capture'].includes(input.operation || '')) throw new Error('android_emulator operation must be install_launch or capture.');
+  if (tool === 'windows_emulator' && input.operation === 'dispatch' && (!input.sourceRepository || !input.sourceRef || !input.appPath || !['true', 'false'].includes(input.installMsi || 'false'))) throw new Error('windows_emulator dispatch requires sourceRepository, sourceRef, appPath, and installMsi=true or false.');
+  if (tool === 'windows_emulator' && input.operation === 'status' && !input.runId) throw new Error('windows_emulator status requires runId.');
+  if (tool === 'windows_emulator' && !['dispatch', 'status'].includes(input.operation || '')) throw new Error('windows_emulator operation must be dispatch or status.');
   return input;
 }
 
@@ -171,6 +176,83 @@ export async function runAndroidEmulatorInstallLaunch(
     gatewayUrl: new URL(gatewayPath, baseUrl).toString(),
     packageName: input.packageName, apkBytes: stat.size,
     installed: true, launched: true,
+  };
+}
+
+const WINDOWS_EMULATOR_REPOSITORY = 'FritzGilo69/Emulator_Windows';
+const WINDOWS_EMULATOR_WORKFLOW = 'windows-app-regression.yml';
+function getWindowsEmulatorToken(): string {
+  const token = process.env.TAGAI_WINDOWS_EMULATOR_TOKEN || '';
+  if (!token || token.length > 4096 || /[\\r\\n]/.test(token)) {
+    throw new Error('Windows emulator dispatch is not configured. Set TAGAI_WINDOWS_EMULATOR_TOKEN on the TagAI server with Actions read/write permission.');
+  }
+  return token;
+}
+function windowsApiHeaders(token: string): Record<string, string> {
+  return { accept: 'application/vnd.github+json', authorization: `Bearer ${token}`, 'x-github-api-version': '2022-11-28', 'content-type': 'application/json' };
+}
+async function windowsApiRequest(url: string, token: string, init: RequestInit = {}): Promise<any> {
+  const response = await fetch(url, { ...init, headers: { ...windowsApiHeaders(token), ...(init.headers as Record<string, string> || {}) }, signal: AbortSignal.timeout(20_000) });
+  if (response.status === 204) return {};
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(String(payload.message || `Windows emulator GitHub API request failed (HTTP ${response.status}).`));
+  return payload;
+}
+
+/** Dispatch a real Windows Sandbox workflow for an EXE/MSI stored in a GitHub repository. */
+export async function dispatchWindowsEmulatorRun(input: {
+  sourceRepository: string; sourceRef: string; appPath: string; installMsi: string;
+}): Promise<Record<string, unknown>> {
+  const token = getWindowsEmulatorToken();
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(input.sourceRepository || '')) throw new Error('sourceRepository must be an owner/repository name.');
+  if (!input.sourceRef || input.sourceRef.length > 255 || /[\\r\\n]/.test(input.sourceRef)) throw new Error('sourceRef must be a valid branch, tag, or commit reference.');
+  const segments = String(input.appPath || '').split(/[\\/]+/);
+  if (!input.appPath || input.appPath.length > 500 || /^[\\/]/.test(input.appPath) || /^[A-Za-z]:/.test(input.appPath) || segments.some((segment) => !segment || segment === '..' || segment === '.')) {
+    throw new Error('appPath must be a relative path inside the source repository.');
+  }
+  const installMsi = input.installMsi === 'true';
+  const extension = path.extname(input.appPath).toLowerCase();
+  if (installMsi ? extension !== '.msi' : extension !== '.exe') throw new Error('The appPath extension must match installMsi (EXE launch or MSI install).');
+  const requestId = randomUUID();
+  const workflowUrl = `https://github.com/${WINDOWS_EMULATOR_REPOSITORY}/actions/workflows/${WINDOWS_EMULATOR_WORKFLOW}`;
+  const dispatchUrl = `https://api.github.com/repos/${WINDOWS_EMULATOR_REPOSITORY}/actions/workflows/${WINDOWS_EMULATOR_WORKFLOW}/dispatches`;
+  await windowsApiRequest(dispatchUrl, token, {
+    method: 'POST',
+    body: JSON.stringify({ ref: 'main', inputs: {
+      request_id: requestId, source_repository: input.sourceRepository,
+      source_ref: input.sourceRef, app_path: input.appPath,
+      install_msi: installMsi, include_sibling_files: true,
+      enable_networking: false, timeout_seconds: 900,
+    } }),
+  });
+  const runsUrl = `https://api.github.com/repos/${WINDOWS_EMULATOR_REPOSITORY}/actions/workflows/${WINDOWS_EMULATOR_WORKFLOW}/runs?event=workflow_dispatch&branch=main&per_page=20`;
+  let run: any = null;
+  for (let attempt = 0; attempt < 12 && !run; attempt += 1) {
+    const listing = await windowsApiRequest(runsUrl, token);
+    run = (Array.isArray(listing.workflow_runs) ? listing.workflow_runs : []).find((item: any) =>
+      item.display_title === `Windows Sandbox test ${requestId}` || item.name === `Windows Sandbox test ${requestId}`,
+    ) || null;
+    if (!run && attempt < 11) await new Promise((resolve) => setTimeout(resolve, 2500));
+  }
+  return {
+    tool: 'windows_emulator', success: true, operation: 'dispatch',
+    requestId, runId: run?.id || null, status: run?.status || 'queued',
+    workflowUrl, runUrl: run?.html_url || workflowUrl,
+    note: run ? 'Workflow dispatched to the configured interactive Windows Sandbox runner.' : 'Dispatch was accepted; the workflow run has not appeared in the GitHub run list yet.',
+  };
+}
+
+/** Read only the run belonging to the fixed Windows emulator workflow. */
+export async function getWindowsEmulatorRunStatus(runId: string): Promise<Record<string, unknown>> {
+  const token = getWindowsEmulatorToken();
+  if (!/^\\d{1,20}$/.test(runId || '')) throw new Error('runId must be a numeric GitHub Actions run ID.');
+  const run = await windowsApiRequest(`https://api.github.com/repos/${WINDOWS_EMULATOR_REPOSITORY}/actions/runs/${runId}`, token);
+  const workflow = await windowsApiRequest(`https://api.github.com/repos/${WINDOWS_EMULATOR_REPOSITORY}/actions/workflows/${WINDOWS_EMULATOR_WORKFLOW}`, token);
+  if (Number(run.workflow_id) !== Number(workflow.id)) throw new Error('The supplied run ID does not belong to the Windows emulator workflow.');
+  return {
+    tool: 'windows_emulator', success: true, operation: 'status',
+    runId: run.id, status: run.status, conclusion: run.conclusion || null,
+    workflowUrl: run.html_url, createdAt: run.created_at, updatedAt: run.updated_at,
   };
 }
 
@@ -278,6 +360,11 @@ export async function executeAgentTool(request: AgentToolRequest): Promise<Recor
   if (request.tool === 'android_emulator') {
     if (input.operation === 'capture') return captureAndroidEmulatorVisualEvidence(input.sessionId, fetch, request.signal);
     return runAndroidEmulatorInstallLaunch(root, { apkPath: input.apkPath, packageName: input.packageName }, fetch, request.signal);
+  }
+
+  if (request.tool === 'windows_emulator') {
+    if (input.operation === 'status') return getWindowsEmulatorRunStatus(input.runId);
+    return dispatchWindowsEmulatorRun({ sourceRepository: input.sourceRepository, sourceRef: input.sourceRef, appPath: input.appPath, installMsi: input.installMsi || 'false' });
   }
 
   if (request.tool === 'list_skills') {
