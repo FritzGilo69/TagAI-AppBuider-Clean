@@ -62,6 +62,7 @@ import { readOpenAICompatibleStream } from './server/openAIStream.ts';
 import { readJsonEventStream } from './server/jsonEventStream.ts';
 import { readOllamaNdjsonStream } from './server/ollamaNdjsonStream.ts';
 import { shouldTryNextChatModel } from './server/chatFallback.ts';
+import { probeBearerModelsEndpoint, probeGeminiModelsEndpoint } from './server/providerHealth.ts';
 
 function getCliArg(flag: string): string | undefined {
   const idx = process.argv.indexOf(flag);
@@ -793,6 +794,12 @@ function startModelHealthSweep(endpoint: string, force = false): ModelHealthSwee
     const ollamaCloudKey = hasOllamaCloud ? resolveOllamaCloudApiKey() : null;
     const ollamaCloudKeyState = ollamaCloudKey ? await probeOllamaCloudKey(ollamaCloudKey) : null;
     const ollamaCloudCatalog = hasOllamaCloud ? await fetchOllamaCloudCatalog() : null;
+    const [groqProbe, geminiProbe, cerebrasProbe, openRouterProbe] = await Promise.all([
+      probeBearerModelsEndpoint('Groq', 'https://api.groq.com/openai/v1/models', resolveProviderKey('GROQ_API_KEY')),
+      probeGeminiModelsEndpoint(resolveProviderKey('GEMINI_API_KEY')),
+      probeBearerModelsEndpoint('Cerebras', 'https://api.cerebras.ai/v1/models', resolveProviderKey('CEREBRAS_API_KEY')),
+      probeBearerModelsEndpoint('OpenRouter', 'https://openrouter.ai/api/v1/models', resolveProviderKey('OPENROUTER_API_KEY')),
+    ]);
     const ollamaDescriptors = ALL_MODELS.filter((descriptor) => descriptor.isLocal && descriptor.provider === 'Ollama' && descriptor.category === 'text');
     let ollamaReady = false;
     let installedModels: string[] = [];
@@ -874,8 +881,8 @@ function startModelHealthSweep(endpoint: string, force = false): ModelHealthSwee
         const gKey = resolveProviderKey('GROQ_API_KEY');
         if (!gKey) {
           sweep.results.push(modelHealthResult(descriptor, 'unconfigured', false, 'Add GROQ_API_KEY in Model Hub → API Keys to use Groq models.'));
-        } else {
-          sweep.results.push(modelHealthResult(descriptor, 'unknown', false, 'Groq API key is configured; model availability has not been probed.'));
+        } else if (groqProbe) {
+          sweep.results.push(modelHealthResult(descriptor, groqProbe.status, groqProbe.tested, groqProbe.reason));
         }
         continue;
       }
@@ -885,8 +892,8 @@ function startModelHealthSweep(endpoint: string, force = false): ModelHealthSwee
         const gKey = resolveProviderKey('GEMINI_API_KEY');
         if (!gKey) {
           sweep.results.push(modelHealthResult(descriptor, 'unconfigured', false, 'Add GEMINI_API_KEY in Model Hub → API Keys to use Google Gemini models.'));
-        } else {
-          sweep.results.push(modelHealthResult(descriptor, 'unknown', false, 'Gemini API key is configured; model availability has not been probed.'));
+        } else if (geminiProbe) {
+          sweep.results.push(modelHealthResult(descriptor, geminiProbe.status, geminiProbe.tested, geminiProbe.reason));
         }
         continue;
       }
@@ -930,8 +937,8 @@ function startModelHealthSweep(endpoint: string, force = false): ModelHealthSwee
         const cbKey = resolveProviderKey('CEREBRAS_API_KEY');
         if (!cbKey) {
           sweep.results.push(modelHealthResult(descriptor, 'unconfigured', false, 'Add CEREBRAS_API_KEY in Model Hub → API Keys to use Cerebras models.'));
-        } else {
-          sweep.results.push(modelHealthResult(descriptor, 'unknown', false, 'Cerebras API key is configured; model availability has not been probed.'));
+        } else if (cerebrasProbe) {
+          sweep.results.push(modelHealthResult(descriptor, cerebrasProbe.status, cerebrasProbe.tested, cerebrasProbe.reason));
         }
         continue;
       }
@@ -941,8 +948,8 @@ function startModelHealthSweep(endpoint: string, force = false): ModelHealthSwee
         const orKey = resolveProviderKey('OPENROUTER_API_KEY');
         if (!orKey) {
           sweep.results.push(modelHealthResult(descriptor, 'unconfigured', false, 'Add OPENROUTER_API_KEY in Model Hub → API Keys to use OpenRouter models.'));
-        } else {
-          sweep.results.push(modelHealthResult(descriptor, 'unknown', false, 'OpenRouter API key is configured; model availability has not been probed.'));
+        } else if (openRouterProbe) {
+          sweep.results.push(modelHealthResult(descriptor, openRouterProbe.status, openRouterProbe.tested, openRouterProbe.reason));
         }
         continue;
       }
