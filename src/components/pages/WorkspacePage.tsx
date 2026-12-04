@@ -312,7 +312,7 @@ const ImportedAppPreview: React.FC<{
     // files, producing a fresh tokenized URL. This is stronger than reloading
     // an iframe pointed at the same potentially stale URL.
     if (projectChanged || !sessionRef.current?.url || previewErrorRef.current) {
-      void launchPreviewRef.current?.(true);
+      void launchPreviewRef.current?.();
     }
   }, [projectPath, version, projectFiles.length, projectFilesFingerprint, isWebProject]);
 
