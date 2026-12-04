@@ -33,7 +33,7 @@ export function parseAgentActionResponse(rawResponse: string): ParsedAgentAction
     search_text: new Set(['query']), write_file: new Set(['path', 'content']),
     git_status: new Set(), git_diff: new Set(), git_log: new Set(),
     rag_index: new Set(), rag_search: new Set(['query', 'topK']),
-    list_skills: new Set(), read_skill: new Set(['name']), run_check: new Set(['check']), android_emulator: new Set(['operation', 'apkPath', 'packageName', 'sessionId']), windows_emulator: new Set(['operation', 'sourceRepository', 'sourceRef', 'appPath', 'installMsi', 'runId']),
+    list_skills: new Set(), read_skill: new Set(['name']), run_check: new Set(['check']), android_emulator: new Set(['operation', 'apkPath', 'packageName', 'sessionId']), windows_emulator: new Set(['operation', 'sourceRepository', 'sourceRef', 'appPath', 'installMsi', 'runId', 'requestId']),
   };
   for (const key of Object.keys(input)) if (!allowedInputKeys[parsed.tool as AgentActionTool].has(key)) throw new Error(`Unexpected input field for ${parsed.tool}: ${key}.`);
   if (parsed.tool === 'read_file' && (!input.path || input.path.length > 500)) throw new Error('read_file requires a valid relative path.');
@@ -44,7 +44,7 @@ export function parseAgentActionResponse(rawResponse: string): ParsedAgentAction
   if (parsed.tool === 'android_emulator' && input.operation === 'capture' && (!input.sessionId || !/^[0-9a-f-]{36}$/i.test(input.sessionId))) throw new Error('android_emulator capture requires a valid session ID.');
   if (parsed.tool === 'android_emulator' && !['install_launch', 'capture'].includes(input.operation || '')) throw new Error('android_emulator operation must be install_launch or capture.');
   if (parsed.tool === 'windows_emulator' && input.operation === 'dispatch' && (!input.sourceRepository || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(input.sourceRepository) || !input.sourceRef || input.sourceRef.length > 255 || !input.appPath || input.appPath.length > 500 || /^[\\/]/.test(input.appPath) || /^[A-Za-z]:/.test(input.appPath) || input.appPath.split(/[\\/]+/).some((segment) => !segment || segment === '..' || segment === '.') || !['true', 'false'].includes(input.installMsi || 'false'))) throw new Error('windows_emulator dispatch requires a valid repository, ref, relative EXE/MSI path, and installMsi boolean.');
-  if (parsed.tool === 'windows_emulator' && input.operation === 'status' && !/^\d{1,20}$/.test(input.runId || '')) throw new Error('windows_emulator status requires a numeric runId.');
+  if (parsed.tool === 'windows_emulator' && input.operation === 'status' && !(/^\d{1,20}$/.test(input.runId || '') || /^[0-9a-f-]{36}$/i.test(input.requestId || ''))) throw new Error('windows_emulator status requires a numeric runId or UUID requestId.');
   if (parsed.tool === 'windows_emulator' && !['dispatch', 'status'].includes(input.operation || '')) throw new Error('windows_emulator operation must be dispatch or status.');
   if (parsed.tool === 'list_skills' && Object.keys(input).length > 0) throw new Error('list_skills does not accept additional input fields.');
   if (parsed.tool === 'rag_search' && (!input.query || input.query.length > 1000)) throw new Error('rag_search requires a query of at most 1000 characters.');
