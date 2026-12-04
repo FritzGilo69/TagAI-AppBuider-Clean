@@ -71,9 +71,9 @@ test('tsx and esbuild are runtime dependencies in both manifests', () => {
 
 test('unused Tailwind browser package and autoprefixer are not direct dependencies', () => {
   assert.equal(packageJson.dependencies['@tailwindcss/browser'], undefined);
-  assert.equal(packageJson.devDependencies.autoprefixer, undefined);
+  assert.ok(!packageJson.devDependencies.autoprefixer);
   assert.equal(lock.packages[''].dependencies['@tailwindcss/browser'], undefined);
-  assert.equal(lock.packages[''].devDependencies.autoprefixer, undefined);
+  assert.ok(!lock.packages[''].devDependencies.autoprefixer);
 });
 
 test('managed API keys are not written back into the project .env file', () => {
