@@ -1,4 +1,6 @@
 import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export function summarizeBenchmark(records) {
   if (!Array.isArray(records) || records.length === 0) throw new Error('Benchmark input must be a non-empty array of run records.');
@@ -19,13 +21,13 @@ export function summarizeBenchmark(records) {
         failures[category] = (failures[category] || 0) + 1;
       }
     }
-    const tokenValues = runs.map((record) => Number(record.tokens)).filter((value) => Number.isFinite(value) && value >= 0);
-    const costValues = runs.map((record) => Number(record.cost_usd)).filter((value) => Number.isFinite(value) && value >= 0);
+    const tokenValues = runs.filter((record) => record.tokens !== null && record.tokens !== undefined).map((record) => Number(record.tokens)).filter((value) => Number.isFinite(value) && value >= 0);
+    const costValues = runs.filter((record) => record.cost_usd !== null && record.cost_usd !== undefined).map((record) => Number(record.cost_usd)).filter((value) => Number.isFinite(value) && value >= 0);
     return {
       agent,
       runs: runs.length,
       acceptance_pass_rate: passed / runs.length,
-      median_duration_seconds: percentile(durations, 0.5),
+      median_duration_seconds: durations.length ? (() => { const sorted = [...durations].sort((a, b) => a - b); const mid = Math.floor(sorted.length / 2); return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2; })() : null,
       p90_duration_seconds: percentile(durations, 0.9),
       manual_interventions: runs.reduce((sum, run) => sum + (Number(run.manual_interventions) || 0), 0),
       rollbacks: runs.reduce((sum, run) => sum + (Number(run.rollbacks) || 0), 0),
@@ -38,7 +40,7 @@ export function summarizeBenchmark(records) {
   });
 }
 
-if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const inputPath = process.argv[2];
   if (!inputPath) {
     process.stderr.write('Usage: node benchmarks/coding-agent/score.mjs <runs.json>\n');
