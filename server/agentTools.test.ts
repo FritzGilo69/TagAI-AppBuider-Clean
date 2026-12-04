@@ -103,6 +103,20 @@ test('Android emulator tool validates package names and transport before network
   }
 });
 
+test('Windows emulator dispatch rejects unsafe artifact paths and fails closed without a token', async () => {
+  const root = makeProject();
+  const previousToken = process.env.TAGAI_WINDOWS_EMULATOR_TOKEN;
+  try {
+    delete process.env.TAGAI_WINDOWS_EMULATOR_TOKEN;
+    await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'windows_emulator', input: { operation: 'dispatch', sourceRepository: 'owner/demo', sourceRef: 'main', appPath: '../outside.exe', installMsi: 'false' } }), /relative path/);
+    await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'windows_emulator', input: { operation: 'dispatch', sourceRepository: 'owner/demo', sourceRef: 'main', appPath: 'dist/app.exe', installMsi: 'false' } }), /TAGAI_WINDOWS_EMULATOR_TOKEN/);
+    await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'windows_emulator', input: { operation: 'dispatch', sourceRepository: 'owner/demo', sourceRef: 'main', appPath: 'dist/app.msi', installMsi: 'false' } }), /extension must match/);
+  } finally {
+    if (previousToken === undefined) delete process.env.TAGAI_WINDOWS_EMULATOR_TOKEN; else process.env.TAGAI_WINDOWS_EMULATOR_TOKEN = previousToken;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('Plan permission mode cannot execute even read-only agent tools', async () => {
   const root = makeProject();
   try {
