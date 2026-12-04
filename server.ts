@@ -57,7 +57,7 @@ import { createLocalGenerationRouter } from './server/localGenerationRouter.ts';
 import { executeAgentTool } from './server/agentTools.ts';
 import { confirmAgentWriteOnHost } from './server/hostApproval.ts';
 import { handleMcpRequest } from './server/mcpServer.ts';
-import { decodeSecretStoreJson, encodeSecretStoreJson, isSecretStoreEncrypted } from './server/secretStorage.ts';
+import { decodeSecretStoreJson, encodeSecretStoreJson, isSecretStoreEncrypted, shouldProtectSecretStore } from './server/secretStorage.ts';
 import { readOpenAICompatibleStream } from './server/openAIStream.ts';
 import { readJsonEventStream } from './server/jsonEventStream.ts';
 import { readOllamaNdjsonStream } from './server/ollamaNdjsonStream.ts';
@@ -260,8 +260,8 @@ function loadOllamaCloudKeyStore(): OllamaCloudKeyStore {
     const file = ollamaCloudKeysFile();
     if (fs.existsSync(file)) {
       const serialized = fs.readFileSync(file, 'utf-8');
-      needsProtectionRewrite = process.platform === 'win32' && !isSecretStoreEncrypted(serialized);
-      const parsed = JSON.parse(decodeSecretStoreJson(serialized));
+      needsProtectionRewrite = shouldProtectSecretStore(serialized);
+      const parsed = JSON.parse(decodeSecretStoreJson(serialized, 'ollama-cloud'));
       const keys = Array.isArray(parsed?.keys)
         ? (parsed.keys as any[]).map((raw: any) => normalizeStoredKey(raw)).filter((entry): entry is StoredOllamaCloudKey => Boolean(entry))
         : [];
@@ -309,7 +309,7 @@ function saveOllamaCloudKeyStore(): boolean {
   const store = getOllamaCloudKeyStore();
   try {
     const temporaryFile = `${ollamaCloudKeysFile()}.tmp`;
-    fs.writeFileSync(temporaryFile, encodeSecretStoreJson(JSON.stringify(store, null, 2)), { encoding: 'utf-8', mode: 0o600 });
+    fs.writeFileSync(temporaryFile, encodeSecretStoreJson(JSON.stringify(store, null, 2), 'ollama-cloud'), { encoding: 'utf-8', mode: 0o600 });
     atomicReplaceFile(temporaryFile, ollamaCloudKeysFile());
     try { fs.chmodSync(ollamaCloudKeysFile(), 0o600); } catch { /* Windows ACLs govern access. */ }
     return true;
@@ -7325,8 +7325,8 @@ function loadProviderKeyDb(): ProviderKeyDb {
   try {
     if (fs.existsSync(PROVIDER_KEYS_FILE)) {
       const serialized = fs.readFileSync(PROVIDER_KEYS_FILE, 'utf-8');
-      needsProtectionRewrite = process.platform === 'win32' && !isSecretStoreEncrypted(serialized);
-      providerKeyDb = JSON.parse(decodeSecretStoreJson(serialized)) as ProviderKeyDb;
+      needsProtectionRewrite = shouldProtectSecretStore(serialized);
+      providerKeyDb = JSON.parse(decodeSecretStoreJson(serialized, 'provider-keys')) as ProviderKeyDb;
     } else {
       providerKeyDb = {};
     }
@@ -7375,7 +7375,7 @@ function loadProviderKeyDb(): ProviderKeyDb {
 function saveProviderKeyDb(): boolean {
   try {
     const tmp = `${PROVIDER_KEYS_FILE}.tmp`;
-    fs.writeFileSync(tmp, encodeSecretStoreJson(JSON.stringify(providerKeyDb || {}, null, 2)), { encoding: 'utf-8', mode: 0o600 });
+    fs.writeFileSync(tmp, encodeSecretStoreJson(JSON.stringify(providerKeyDb || {}, null, 2), 'provider-keys'), { encoding: 'utf-8', mode: 0o600 });
     atomicReplaceFile(tmp, PROVIDER_KEYS_FILE);
     try { fs.chmodSync(PROVIDER_KEYS_FILE, 0o600); } catch { /* Windows ACLs govern access. */ }
     return true;
