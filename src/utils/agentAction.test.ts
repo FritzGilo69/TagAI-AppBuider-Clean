@@ -35,6 +35,9 @@ test('agent action parser validates Windows Sandbox dispatch and status requests
   assert.deepEqual(parseAgentActionResponse(JSON.stringify({ tool: 'windows_emulator', input: { operation: 'status', runId: '1234567890' } })), {
     done: false, tool: 'windows_emulator', reason: '', input: { operation: 'status', runId: '1234567890' },
   });
+  assert.deepEqual(parseAgentActionResponse(JSON.stringify({ tool: 'windows_emulator', input: { operation: 'status', requestId: '123e4567-e89b-42d3-a456-426614174000' } })), {
+    done: false, tool: 'windows_emulator', reason: '', input: { operation: 'status', requestId: '123e4567-e89b-42d3-a456-426614174000' },
+  });
   assert.throws(() => parseAgentActionResponse(JSON.stringify({ tool: 'windows_emulator', input: { operation: 'dispatch', sourceRepository: 'owner/demo', sourceRef: 'main', appPath: '../secret.exe', installMsi: 'false' } })), /relative EXE\/MSI path/);
   assert.throws(() => parseAgentActionResponse(JSON.stringify({ tool: 'windows_emulator', input: { operation: 'status', runId: 'not-a-run' } })), /numeric runId/);
 });
