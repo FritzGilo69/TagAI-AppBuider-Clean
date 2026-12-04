@@ -16,7 +16,7 @@
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test": "tsx --test src/utils/*.test.ts server/*.test.ts && node --test scripts/*.test.mjs",
+    "test": "tsx --test src/utils/*.test.ts server/*.test.ts && node --test scripts/*.test.mjs && npm run test:benchmark",
     "test:preview": "tsx --test \"server/preview-smoke.test.ts\"",
     "verify": "npm run typecheck && npm run lint && npm run test && npm run build",
     "benchmark:3b": "node scripts/benchmark-3b.mjs",
@@ -28,7 +28,8 @@
     "package:source": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/Package-Source.ps1",
     "test:core": "node scripts/run-core-tests.mjs",
     "ci:install": "node scripts/ci-install-with-fallback.mjs",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "test:benchmark": "node --test benchmarks/coding-agent/score.test.mjs"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
