@@ -76,16 +76,16 @@ test('unused Tailwind browser package and autoprefixer are not direct dependenci
 });
 
 test('managed API keys are not written back into the project .env file', () => {
-  assert.doesNotMatch(server, /writeFileSync\\(envPath/);
+  assert.equal(server.includes('writeFileSync(envPath'), false);
   assert.match(server, /removeManagedApiKeysFromEnvFile/);
-  assert.match(server, /writeFileSync\\(tmp, JSON\\.stringify\\(providerKeyDb/);
-  assert.match(server, /mode: 0o600/);
-  assert.match(server, /fs\\.chmodSync\\(PROVIDER_KEYS_FILE, 0o600/);
+  assert.ok(server.includes('writeFileSync(tmp, JSON.stringify(providerKeyDb'));
+  assert.ok(server.includes('mode: 0o600'));
+  assert.ok(server.includes('fs.chmodSync(PROVIDER_KEYS_FILE, 0o600'));
 });
 
 test('native approval helper uses no shell and fails closed on cancellation', () => {
   assert.match(hostApproval, /execFileAsync/);
-  assert.doesNotMatch(hostApproval, /exec\\(/);
+  assert.equal(hostApproval.includes('exec('), false);
   assert.match(hostApproval, /return false;/);
   assert.match(server, /approved: hostApproved/);
 });
