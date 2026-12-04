@@ -451,9 +451,7 @@ function resolveInstalledOllamaModel(requestedModel: string, installedModels: st
   const requested = requestedModel.trim();
   if (!requested) throw new Error('No Ollama model is selected. Choose an installed model before sending a prompt.');
   if (installedModels.length === 0) {
-    // An empty catalog can mean an unreachable endpoint or a server that has not
-    // reported models yet. Never silently substitute another model.
-    return requested;
+    throw new Error(`The selected Ollama model "${requested}" cannot be verified because the connected server returned no installed-model catalog. TagAI will not guess or substitute a model.`);
   }
 
   const exact = installedModels.find((model) => model.toLowerCase() === requested.toLowerCase());
@@ -469,7 +467,7 @@ function resolveInstalledOllamaModel(requestedModel: string, installedModels: st
 
 function isLocalOllamaEndpoint(endpoint: string): boolean {
   try {
-    const hostname = new URL(endpoint).hostname.toLowerCase();
+    const hostname = new URL(endpoint).hostname.toLowerCase().replace(/^\[|\]$/g, '');
     return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1';
   } catch {
     return false;
