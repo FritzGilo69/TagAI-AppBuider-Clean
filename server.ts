@@ -7271,7 +7271,9 @@ function atomicReplaceFile(temporaryPath: string, destinationPath: string): void
   // atomically rename the completed temporary file into place. Restore the
   // original if installation fails; never fall back to a partial copy.
   const backupPath = `${destinationPath}.tagai-backup`;
-  if (fs.existsSync(backupPath)) fs.unlinkSync(backupPath);
+  if (fs.existsSync(backupPath)) {
+    throw new Error(`Refusing to replace ${destinationPath}: a recovery backup already exists at ${backupPath}.`);
+  }
   fs.renameSync(destinationPath, backupPath);
   try {
     fs.renameSync(temporaryPath, destinationPath);
