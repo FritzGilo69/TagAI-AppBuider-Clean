@@ -109,3 +109,8 @@ test('legacy .env credentials are not removed before both stores persist', () =>
   assert.ok(removeLegacy > providerMigration);
   assert.ok(server.slice(providerMigration, removeLegacy).includes('!saveProviderKeyDb()'));
 });
+
+test('active provider and Ollama keys are restored from private stores after restart', () => {
+  assert.ok(server.includes('process.env[provider] = activeKey'));
+  assert.ok(server.includes('syncOllamaCloudEnvKey(activeKey)'));
+});
