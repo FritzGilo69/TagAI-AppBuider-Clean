@@ -1,0 +1,26 @@
+name: macOS Keychain adapter validation
+
+on:
+  push:
+    paths:
+      - "server/secretStorage.ts"
+      - "server/keychain-secret.swift"
+      - ".github/workflows/macos-keychain-validation.yml"
+  pull_request:
+    paths:
+      - "server/secretStorage.ts"
+      - "server/keychain-secret.swift"
+      - ".github/workflows/macos-keychain-validation.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  keychain-helper:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out TagAI
+        uses: actions/checkout@v4
+      - name: Type-check native Keychain helper against macOS Security framework
+        run: swiftc -typecheck server/keychain-secret.swift
