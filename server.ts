@@ -7169,15 +7169,11 @@ app.get('/api/settings/keys', (req: Request, res: Response) => {
     const keys: Record<string, string> = {};
     const keyNames = SUPPORTED_API_KEY_NAMES;
 
-    // Return masked versions of keys for display and validation status.
-    // OLLAMA_API_KEY is managed through the multi-key store, so reflect the
-    // currently active key instead of a stale env value.
-    const ollamaStore = getOllamaCloudKeyStore();
-    const activeOllamaKey = ollamaStore.keys.find((entry) => entry.id === ollamaStore.activeId)?.key || null;
+    // Return masked active credentials from TagAI's private key stores.
+    // Loading the stores also migrates any legacy .env credentials and removes
+    // those managed assignments from the working-directory .env file.
     for (const keyName of keyNames) {
-      const value = keyName === 'OLLAMA_API_KEY'
-        ? activeOllamaKey
-        : process.env[keyName];
+      const value = resolveProviderKey(keyName);
       if (value && value.length > 4) {
         // Mask the key: show first 4 chars and last 4 chars
         const masked = value.substring(0, 4) + '•'.repeat(Math.max(8, value.length - 8)) + value.substring(value.length - 4);
