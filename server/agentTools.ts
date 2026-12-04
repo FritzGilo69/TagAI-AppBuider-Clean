@@ -204,7 +204,7 @@ export async function dispatchWindowsEmulatorRun(input: {
   sourceRepository: string; sourceRef: string; appPath: string; installMsi: string;
 }): Promise<Record<string, unknown>> {
   if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(input.sourceRepository || '')) throw new Error('sourceRepository must be an owner/repository name.');
-  if (!input.sourceRef || input.sourceRef.length > 255 || /[\\r\\n]/.test(input.sourceRef)) throw new Error('sourceRef must be a valid branch, tag, or commit reference.');
+  if (!input.sourceRef || input.sourceRef.length > 255 || /[\r\n]/.test(input.sourceRef)) throw new Error('sourceRef must be a valid branch, tag, or commit reference.');
   const segments = String(input.appPath || '').split(/[\\/]+/);
   if (!input.appPath || input.appPath.length > 500 || /^[\\/]/.test(input.appPath) || /^[A-Za-z]:/.test(input.appPath) || segments.some((segment) => !segment || segment === '..' || segment === '.')) {
     throw new Error('appPath must be a relative path inside the source repository.');
