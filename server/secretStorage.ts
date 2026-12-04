@@ -1,8 +1,9 @@
 import { execFileSync } from 'child_process';
+import { createCipheriv, createDecipheriv, randomBytes } from 'crypto';
 
 const DPAPI_PREFIX = 'TAGAI-DPAPI-V1:';
 const SECRET_SERVICE_PREFIX = 'TAGAI-SECRET-SERVICE-V1:';
-const SECRET_SERVICE_ATTRIBUTES = ['application', 'tagai', 'purpose', 'managed-provider-credentials'];
+const SECRET_SERVICE_ATTRIBUTES = ['application', 'tagai', 'purpose', 'credential-encryption-key'];
 const DPAPI_SCRIPT = [
   'Add-Type -AssemblyName System.Security',
   '$raw = [Console]::In.ReadToEnd()',
@@ -41,17 +42,46 @@ function hasSecretTool(): boolean {
  * If Secret Service exists but cannot store/read a secret, persistence fails
  * closed rather than silently writing plaintext.
  */
+function getLinuxSecretKey(storeId: string): Buffer {
+  if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(storeId)) throw new Error('Invalid Secret Service store identifier.');
+  if (!hasSecretTool()) throw new Error('Linux Secret Service is unavailable.');
+  const attributes = [...SECRET_SERVICE_ATTRIBUTES, 'store', storeId];
+  try {
+    const encoded = execFileSync('secret-tool', ['lookup', ...attributes], {
+      encoding: 'utf8', windowsHide: true, timeout: 10_000, maxBuffer: 4096,
+    }).trim();
+    const key = Buffer.from(encoded, 'base64');
+    if (key.length !== 32) throw new Error('Linux credential encryption key has an invalid length.');
+    return key;
+  } catch (error: any) {
+    if (error?.message?.includes('invalid length')) throw error;
+    const key = randomBytes(32);
+    execFileSync('secret-tool', ['store', '--label=TagAI credential encryption key', ...attributes], {
+      input: key.toString('base64'), encoding: 'utf8', windowsHide: true, timeout: 15_000, maxBuffer: 4096,
+    });
+    return key;
+  }
+}
+
+/**
+ * Windows credentials use per-user DPAPI. Linux uses a random AES-256-GCM
+ * data-encryption key stored in the user's Secret Service keyring. If the
+ * secret-tool binary is absent, the legacy user-only file-permission fallback
+ * remains for compatibility; if keyring operations fail, writes fail closed.
+ */
 export function encodeSecretStoreJson(json: string, storeId = 'provider-keys'): string {
   if (process.platform === 'win32') {
     const encrypted = runDpapi(Buffer.from(json, 'utf8').toString('base64'), 'protect');
     return DPAPI_PREFIX + encrypted;
   }
   if (process.platform === 'linux' && hasSecretTool()) {
-    if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(storeId)) throw new Error('Invalid Secret Service store identifier.');
-    execFileSync('secret-tool', ['store', '--label=TagAI managed provider credentials', ...SECRET_SERVICE_ATTRIBUTES, 'store', storeId], {
-      input: json, encoding: 'utf8', windowsHide: true, timeout: 15_000, maxBuffer: 16 * 1024 * 1024,
-    });
-    return SECRET_SERVICE_PREFIX + storeId;
+    const key = getLinuxSecretKey(storeId);
+    const iv = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', key, iv);
+    const ciphertext = Buffer.concat([cipher.update(json, 'utf8'), cipher.final()]);
+    const tag = cipher.getAuthTag();
+    const payload = Buffer.concat([iv, tag, ciphertext]).toString('base64');
+    return SECRET_SERVICE_PREFIX + storeId + ':' + payload;
   }
   return json;
 }
@@ -63,12 +93,17 @@ export function decodeSecretStoreJson(serialized: string, storeId = 'provider-ke
     return Buffer.from(decrypted, 'base64').toString('utf8');
   }
   if (serialized.startsWith(SECRET_SERVICE_PREFIX)) {
-    if (process.platform !== 'linux' || !hasSecretTool()) throw new Error('This credential store requires the Linux Secret Service keyring.');
-    const storedId = serialized.slice(SECRET_SERVICE_PREFIX.length);
-    if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(storedId) || storedId !== storeId) throw new Error('Credential store identifier does not match the requested keyring item.');
-    return execFileSync('secret-tool', ['lookup', ...SECRET_SERVICE_ATTRIBUTES, 'store', storedId], {
-      encoding: 'utf8', windowsHide: true, timeout: 15_000, maxBuffer: 16 * 1024 * 1024,
-    });
+    if (process.platform !== 'linux') throw new Error('This credential store requires the Linux Secret Service keyring.');
+    const [storedId, encodedPayload] = serialized.slice(SECRET_SERVICE_PREFIX.length).split(':');
+    if (storedId !== storeId || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(storedId || '') || !encodedPayload) {
+      throw new Error('Credential store identifier or encrypted payload is invalid.');
+    }
+    const payload = Buffer.from(encodedPayload, 'base64');
+    if (payload.length < 28) throw new Error('Encrypted credential payload is truncated.');
+    const key = getLinuxSecretKey(storedId);
+    const decipher = createDecipheriv('aes-256-gcm', key, payload.subarray(0, 12));
+    decipher.setAuthTag(payload.subarray(12, 28));
+    return Buffer.concat([decipher.update(payload.subarray(28)), decipher.final()]).toString('utf8');
   }
   return serialized;
 }
