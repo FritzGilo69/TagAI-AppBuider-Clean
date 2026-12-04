@@ -85,7 +85,7 @@ export function validateAgentToolInput(tool: AgentToolName, rawInput: unknown): 
     if (key === '__proto__' || key === 'prototype' || key === 'constructor') throw new Error('Unsafe agent tool input property.');
     if (!allowed.has(key)) throw new Error(`Unexpected input field for ${tool}: ${key}.`);
     if (typeof value !== 'string') throw new Error(`Agent tool input ${key} must be text.`);
-    const maxLength = key === 'content' ? 512 * 1024 : key === 'path' || key === 'apkPath' ? 500 : key === 'name' ? 64 : key === 'query' ? 1000 : key === 'packageName' ? 255 : key === 'operation' ? 32 : 12;
+    const maxLength = key === 'content' ? 512 * 1024 : key === 'path' || key === 'apkPath' ? 500 : key === 'name' ? 64 : key === 'query' ? 1000 : key === 'packageName' ? 255 : key === 'sessionId' ? 36 : key === 'operation' ? 32 : 12;
     if (value.length > maxLength) throw new Error(`Agent tool input ${key} exceeds its ${maxLength}-character limit.`);
     input[key] = value;
   }
