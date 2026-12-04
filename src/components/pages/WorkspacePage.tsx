@@ -287,8 +287,18 @@ const ImportedAppPreview: React.FC<{
     }
   }, [runtimeLabel, session?.url, projectPath, isWebProject]);
 
-  // Hot reload and auto-mount when version changes or files update
+  // Refresh the actual runtime after every committed project change. Remounting
+  // the iframe alone can show cached output from the old server/session.
+  const lastPreviewRevision = useRef<{ projectPath: string; version: number; fingerprint: string } | null>(null);
   useEffect(() => {
+    const previous = lastPreviewRevision.current;
+    const sameProject = previous?.projectPath === projectPath;
+    const projectChanged = Boolean(
+      sameProject && previous &&
+      (previous.version !== version || previous.fingerprint !== projectFilesFingerprint)
+    );
+    lastPreviewRevision.current = { projectPath, version, fingerprint: projectFilesFingerprint };
+
     setPreviewLoading(true);
     setIframeKey((prev) => prev + 1);
     setPreviewError(null);
@@ -296,11 +306,15 @@ const ImportedAppPreview: React.FC<{
     if (isWebProject) {
       setActiveTab('preview');
     }
-    // If preview session was not active or had errored, launch preview
-    if (!sessionRef.current?.url || previewErrorRef.current) {
+
+    // On later revisions explicitly request refresh=true. The backend disposes
+    // the old session and starts a new one against the newly-written project
+    // files, producing a fresh tokenized URL. This is stronger than reloading
+    // an iframe pointed at the same potentially stale URL.
+    if (projectChanged || !sessionRef.current?.url || previewErrorRef.current) {
       void launchPreviewRef.current?.(true);
     }
-  }, [version, projectFiles.length, projectFilesFingerprint, isWebProject]);
+  }, [projectPath, version, projectFiles.length, projectFilesFingerprint, isWebProject]);
 
   const launchPreview = async (confirmed = false) => {
     setLaunching(true);
