@@ -322,10 +322,9 @@ function resolveOllamaCloudApiKey(): string | null {
 }
 
 /**
- * Keep the raw OLLAMA_API_KEY env var in sync with the selected key. The JSON
- * store is the source of truth; this makes the key usable by anything else
- * that reads process.env or the packaged .env file, and lets us remove the
- * key completely when the last one is deleted.
+ * Keep the selected credential available to this server process without
+ * writing it into the caller's project .env file. The private data store is
+ * the persistent source of truth.
  */
 function syncOllamaCloudEnvKey(key: string | null): void {
   try {
