@@ -10,7 +10,7 @@ Per Stage 1 rules, any API limits, exact provider rate bounds, or unverified env
 | Cloudflare Workers AI | 10,000 neurons/day free tier | Unverified | Flagged as unverified; requires Cloudflare Account ID & API Token |
 | Google Drive / OneDrive Sync | OAuth scopes and client-side web redirect compatibility in iframe | Unverified | Cloud sync chip hidden until Stage 15 |
 | Groq / Gemini / Cerebras / OpenRouter health | Authenticated model-catalog endpoints | Catalog reachability is probed with a bounded timeout; inference, selected-model availability, quotas, and rate limits remain unverified | API credentials are sent only in headers; HTTP status and reachability are reported without claiming inference success |
-| Credential storage | OS-backed protection for managed provider keys | Windows DPAPI; Linux AES-256-GCM with a Secret Service-held key when `secret-tool` is installed; macOS and Linux hosts without `secret-tool` retain restrictive-permission plaintext files | Keyring failures fail closed; native macOS Keychain support and a no-fallback Linux policy remain outstanding |
+| Credential storage | OS-backed protection for managed provider keys | Windows DPAPI; macOS Keychain and Linux Secret Service use AES-256-GCM data encryption keys stored in the OS keyring | Linux hosts without `secret-tool` retain restrictive-permission plaintext files for compatibility; a no-fallback Linux policy remains outstanding |
 
 ## Runtime isolation verification
 
