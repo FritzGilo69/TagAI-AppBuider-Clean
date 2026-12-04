@@ -5,6 +5,7 @@ import test from 'node:test';
 
 const root = process.cwd();
 const server = fs.readFileSync(path.join(root, 'server.ts'), 'utf8');
+const hostApproval = fs.readFileSync(path.join(root, 'server', 'hostApproval.ts'), 'utf8');
 const packageJson = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 const lock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8'));
 
@@ -72,4 +73,19 @@ test('unused Tailwind browser package and autoprefixer are not direct dependenci
   assert.equal(packageJson.devDependencies.autoprefixer, undefined);
   assert.equal(lock.packages[''].dependencies['@tailwindcss/browser'], undefined);
   assert.equal(lock.packages[''].devDependencies.autoprefixer, undefined);
+});
+
+test('managed API keys are not written back into the project .env file', () => {
+  assert.doesNotMatch(server, /writeFileSync\\(envPath/);
+  assert.match(server, /removeManagedApiKeysFromEnvFile/);
+  assert.match(server, /writeFileSync\\(tmp, JSON\\.stringify\\(providerKeyDb/);
+  assert.match(server, /mode: 0o600/);
+  assert.match(server, /fs\\.chmodSync\\(PROVIDER_KEYS_FILE, 0o600/);
+});
+
+test('native approval helper uses no shell and fails closed on cancellation', () => {
+  assert.match(hostApproval, /execFileAsync/);
+  assert.doesNotMatch(hostApproval, /exec\\(/);
+  assert.match(hostApproval, /return false;/);
+  assert.match(server, /approved: hostApproved/);
 });
