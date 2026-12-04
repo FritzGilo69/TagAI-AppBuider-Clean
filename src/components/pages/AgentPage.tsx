@@ -282,7 +282,7 @@ export const AgentPage: React.FC = () => {
           `Parser error: ${String(error?.message || 'Invalid action JSON').slice(0, 500)}`,
           'Return exactly one valid JSON object using the original action schema. Do not add markdown or explanation.',
           'Allowed actions: list_files, read_file, search_text, write_file, git_status, git_diff, git_log, rag_index, rag_search, list_skills, read_skill, run_check, android_emulator.',
-          'run_check accepts only {"check":"test"}, {"check":"build"}, or {"check":"typecheck"}. All tool input values must be strings.',
+          'run_check accepts only {"check":"test"}, {"check":"build"}, or {"check":"typecheck"}; android_emulator accepts {"operation":"install_launch","apkPath":"relative/app.apk","packageName":"com.example.app"}. All tool input values must be strings.',
           'Previous invalid response:',
           raw.slice(0, 5000),
         ].join('\n\n'));
