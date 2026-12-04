@@ -22,6 +22,10 @@ test('agent action parser validates Android emulator install and launch requests
   });
   assert.throws(() => parseAgentActionResponse(JSON.stringify({ tool: 'android_emulator', input: { operation: 'install_launch', apkPath: '../secret.apk', packageName: 'com.example.demo' } })), /valid package name/);
   assert.throws(() => parseAgentActionResponse(JSON.stringify({ tool: 'android_emulator', input: { operation: 'stop', apkPath: 'app.apk', packageName: 'com.example.demo' } })), /install_launch/);
+  assert.deepEqual(parseAgentActionResponse(JSON.stringify({ tool: 'android_emulator', input: { operation: 'capture', sessionId: '123e4567-e89b-42d3-a456-426614174000' } })), {
+    done: false, tool: 'android_emulator', reason: '', input: { operation: 'capture', sessionId: '123e4567-e89b-42d3-a456-426614174000' },
+  });
+  assert.throws(() => parseAgentActionResponse(JSON.stringify({ tool: 'android_emulator', input: { operation: 'capture', sessionId: 'bad' } })), /valid session ID/);
 });
 
 test('agent action parser accepts only the fixed sandboxed verification commands', () => {
