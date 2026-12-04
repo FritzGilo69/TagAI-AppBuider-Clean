@@ -53,12 +53,18 @@ test('Auto mode writes source files through the transactional writer', async () 
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
-test('run_check is disabled because project-controlled tooling is not sandboxed', async () => {
+test('run_check accepts only allowlisted checks and never accepts arbitrary commands', async () => {
   const root = makeProject();
   try {
-    fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ scripts: { test: 'echo SHOULD_NOT_RUN' } }));
-    await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'run_check' as never, input: { check: 'postinstall' } }), /disabled until TagAI provides an OS-level sandbox/);
-    await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'run_check' as never, input: { check: 'test' } }), /disabled until TagAI provides an OS-level sandbox/);
+    fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ scripts: { test: 'echo SHOULD_RUN_ONLY_IN_SANDBOX' } }));
+    await assert.rejects(
+      () => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'run_check', input: { check: 'postinstall' } }),
+      /check to be test, build, or typecheck/,
+    );
+    await assert.rejects(
+      () => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'run_check', input: { check: 'test', command: 'whoami' } }),
+      /Unexpected input field/,
+    );
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
