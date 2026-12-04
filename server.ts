@@ -838,7 +838,7 @@ function startModelHealthSweep(endpoint: string, force = false): ModelHealthSwee
       }
 
       if (descriptor.provider === 'Pollinations AI') {
-        sweep.results.push(modelHealthResult(descriptor, 'online', true, 'Free public community tier (no API key required).'));
+        sweep.results.push(modelHealthResult(descriptor, 'unknown', false, 'Free public community tier; service availability has not been probed.'));
         continue;
       }
 
