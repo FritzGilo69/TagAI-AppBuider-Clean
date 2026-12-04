@@ -55,6 +55,7 @@ import { ALL_MODELS } from './src/data/models.ts';
 import { openCodeUpstreamId } from './src/data/modelsOpenCode.ts';
 import { createLocalGenerationRouter } from './server/localGenerationRouter.ts';
 import { executeAgentTool } from './server/agentTools.ts';
+import { confirmAgentWriteOnHost } from './server/hostApproval.ts';
 import { handleMcpRequest } from './server/mcpServer.ts';
 import { readOpenAICompatibleStream } from './server/openAIStream.ts';
 import { readJsonEventStream } from './server/jsonEventStream.ts';
@@ -129,16 +130,22 @@ app.post('/api/agent/tool', async (req: Request, res: Response) => {
   res.on('close', () => { if (!res.writableEnded) controller.abort(); });
   try {
     const projectPath = String(req.body?.projectPath || '');
+    let hostApproved = false;
     if (req.body?.tool === 'write_file') {
+      const relativePath = String(req.body?.input?.path || '');
       const projectId = String(req.body?.checkpointProjectId || '');
       const checkpointId = String(req.body?.checkpointId || '');
       if (!projectId || !checkpointId) return res.status(403).json({ success: false, error: 'A valid recovery checkpoint is required before an agent file write.' });
       verifyProjectCheckpoint(CHECKPOINTS_DIR, projectPath, projectId, checkpointId);
+      // Ignore the browser-supplied approved flag. Only an interactive OS dialog
+      // on the TagAI host can authorize this single write.
+      hostApproved = await confirmAgentWriteOnHost(projectPath, relativePath);
+      if (!hostApproved) return res.status(403).json({ success: false, error: 'File write cancelled or host confirmation is unavailable.' });
     }
     const result = await executeAgentTool({
       projectPath,
       mode: req.body?.mode,
-      approved: req.body?.approved === true,
+      approved: hostApproved,
       tool: req.body?.tool,
       input: req.body?.input && typeof req.body.input === 'object' ? req.body.input : {},
       signal: controller.signal,
