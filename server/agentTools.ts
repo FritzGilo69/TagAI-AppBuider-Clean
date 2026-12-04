@@ -79,7 +79,7 @@ export function validateAgentToolInput(tool: AgentToolName, rawInput: unknown): 
   const prototype = Object.getPrototypeOf(rawInput);
   if (prototype !== Object.prototype && prototype !== null) throw new Error('Agent tool input must be a plain object.');
   const entries = Object.entries(rawInput as Record<string, unknown>);
-  if (entries.length > 4) throw new Error('Agent tool input contains too many fields.');
+  if (entries.length > 6) throw new Error('Agent tool input contains too many fields.');
   if (!Object.prototype.hasOwnProperty.call(TOOL_INPUT_KEYS, tool)) throw new Error('Unsupported agent tool.');
   const allowed = TOOL_INPUT_KEYS[tool];
   const input: Record<string, string> = {};
