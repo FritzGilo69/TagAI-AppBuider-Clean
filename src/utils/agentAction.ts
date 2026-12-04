@@ -33,12 +33,13 @@ export function parseAgentActionResponse(rawResponse: string): ParsedAgentAction
     search_text: new Set(['query']), write_file: new Set(['path', 'content']),
     git_status: new Set(), git_diff: new Set(), git_log: new Set(),
     rag_index: new Set(), rag_search: new Set(['query', 'topK']),
-    list_skills: new Set(), read_skill: new Set(['name']),
+    list_skills: new Set(), read_skill: new Set(['name']), run_check: new Set(['check']),
   };
   for (const key of Object.keys(input)) if (!allowedInputKeys[parsed.tool as AgentActionTool].has(key)) throw new Error(`Unexpected input field for ${parsed.tool}: ${key}.`);
   if (parsed.tool === 'read_file' && (!input.path || input.path.length > 500)) throw new Error('read_file requires a valid relative path.');
   if (parsed.tool === 'search_text' && (!input.query || input.query.length > 300)) throw new Error('search_text requires a query of at most 300 characters.');
   if (parsed.tool === 'read_skill' && (!input.name || input.name.length > 64 || !/^[a-z0-9][a-z0-9._-]{0,63}$/i.test(input.name))) throw new Error('read_skill requires a valid skill name.');
+  if (parsed.tool === 'run_check' && !['test', 'build', 'typecheck'].includes(input.check || '')) throw new Error('run_check requires check to be test, build, or typecheck.');
   if (parsed.tool === 'list_skills' && Object.keys(input).length > 0) throw new Error('list_skills does not accept additional input fields.');
   if (parsed.tool === 'rag_search' && (!input.query || input.query.length > 1000)) throw new Error('rag_search requires a query of at most 1000 characters.');
   if (parsed.tool === 'rag_index' && Object.keys(input).length > 0) throw new Error('rag_index does not accept additional input fields.');
