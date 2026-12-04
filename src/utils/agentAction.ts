@@ -1,9 +1,9 @@
-export type AgentActionTool = 'list_files' | 'read_file' | 'search_text' | 'write_file' | 'git_status' | 'git_diff' | 'git_log' | 'rag_index' | 'rag_search' | 'list_skills' | 'read_skill';
+export type AgentActionTool = 'list_files' | 'read_file' | 'search_text' | 'write_file' | 'git_status' | 'git_diff' | 'git_log' | 'rag_index' | 'rag_search' | 'list_skills' | 'read_skill' | 'run_check';
 export type ParsedAgentAction =
   | { done: true; summary: string }
   | { done: false; tool: AgentActionTool; reason: string; input: Record<string, string> };
 
-const ALLOWED_TOOLS = new Set<AgentActionTool>(['list_files', 'read_file', 'search_text', 'write_file', 'git_status', 'git_diff', 'git_log', 'rag_index', 'rag_search', 'list_skills', 'read_skill']);
+const ALLOWED_TOOLS = new Set<AgentActionTool>(['list_files', 'read_file', 'search_text', 'write_file', 'git_status', 'git_diff', 'git_log', 'rag_index', 'rag_search', 'list_skills', 'read_skill', 'run_check']);
 
 /** Parse one bounded action from a small model; server-side tools revalidate every argument. */
 export function parseAgentActionResponse(rawResponse: string): ParsedAgentAction {
