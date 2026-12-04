@@ -306,13 +306,7 @@ function saveOllamaCloudKeyStore(): boolean {
   try {
     const temporaryFile = `${ollamaCloudKeysFile()}.tmp`;
     fs.writeFileSync(temporaryFile, encodeSecretStoreJson(JSON.stringify(store, null, 2)), { encoding: 'utf-8', mode: 0o600 });
-    try {
-      fs.renameSync(temporaryFile, ollamaCloudKeysFile());
-    } catch {
-      // Windows can refuse to rename over an open file; copy instead.
-      fs.copyFileSync(temporaryFile, ollamaCloudKeysFile());
-      fs.unlinkSync(temporaryFile);
-    }
+    atomicReplaceFile(temporaryFile, ollamaCloudKeysFile());
     try { fs.chmodSync(ollamaCloudKeysFile(), 0o600); } catch { /* Windows ACLs govern access. */ }
     return true;
   } catch (error: any) {
@@ -7265,6 +7259,35 @@ type ProviderKeyDb = Record<string, ProviderKeyStore>;
 
 let providerKeyDb: ProviderKeyDb | null = null;
 
+function atomicReplaceFile(temporaryPath: string, destinationPath: string): void {
+  try {
+    fs.renameSync(temporaryPath, destinationPath);
+    return;
+  } catch (renameError) {
+    if (process.platform !== 'win32' || !fs.existsSync(destinationPath)) throw renameError;
+  }
+
+  // Windows may reject rename-over-existing. Move the old file aside, then
+  // atomically rename the completed temporary file into place. Restore the
+  // original if installation fails; never fall back to a partial copy.
+  const backupPath = `${destinationPath}.tagai-backup`;
+  if (fs.existsSync(backupPath)) fs.unlinkSync(backupPath);
+  fs.renameSync(destinationPath, backupPath);
+  try {
+    fs.renameSync(temporaryPath, destinationPath);
+    fs.unlinkSync(backupPath);
+  } catch (error) {
+    try {
+      if (!fs.existsSync(destinationPath) && fs.existsSync(backupPath)) {
+        fs.renameSync(backupPath, destinationPath);
+      }
+    } catch (restoreError: any) {
+      throw new Error(`Atomic replacement failed and the original file could not be restored: ${restoreError?.message || restoreError}`);
+    }
+    throw error;
+  }
+}
+
 function removeManagedApiKeysFromEnvFile(): void {
   const envPath = path.join(process.cwd(), '.env');
   if (!fs.existsSync(envPath)) return;
@@ -7279,12 +7302,7 @@ function removeManagedApiKeysFromEnvFile(): void {
   const temporary = `${envPath}.tagai-tmp`;
   const mode = fs.statSync(envPath).mode & 0o777;
   fs.writeFileSync(temporary, next, { encoding: 'utf-8', mode });
-  try {
-    fs.renameSync(temporary, envPath);
-  } catch {
-    fs.copyFileSync(temporary, envPath);
-    fs.unlinkSync(temporary);
-  }
+  atomicReplaceFile(temporary, envPath);
   try { fs.chmodSync(envPath, mode); } catch { /* Windows ACLs govern access. */ }
 }
 
@@ -7346,12 +7364,7 @@ function saveProviderKeyDb(): boolean {
   try {
     const tmp = `${PROVIDER_KEYS_FILE}.tmp`;
     fs.writeFileSync(tmp, encodeSecretStoreJson(JSON.stringify(providerKeyDb || {}, null, 2)), { encoding: 'utf-8', mode: 0o600 });
-    try {
-      fs.renameSync(tmp, PROVIDER_KEYS_FILE);
-    } catch {
-      fs.copyFileSync(tmp, PROVIDER_KEYS_FILE);
-      fs.unlinkSync(tmp);
-    }
+    atomicReplaceFile(tmp, PROVIDER_KEYS_FILE);
     try { fs.chmodSync(PROVIDER_KEYS_FILE, 0o600); } catch { /* Windows ACLs govern access. */ }
     return true;
   } catch (e: any) {
