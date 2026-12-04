@@ -317,7 +317,7 @@ function saveOllamaCloudKeyStore(): boolean {
     return true;
   } catch (error: any) {
     console.warn('[server] Could not save Ollama Cloud keys:', error?.message || error);
-    return false;
+    throw new Error('Could not persist Ollama Cloud credentials securely.');
   }
 }
 
@@ -7356,7 +7356,7 @@ function saveProviderKeyDb(): boolean {
     return true;
   } catch (e: any) {
     console.warn('[server] Could not save provider_keys.json:', e?.message);
-    return false;
+    throw new Error('Could not persist provider credentials securely.');
   }
 }
 
