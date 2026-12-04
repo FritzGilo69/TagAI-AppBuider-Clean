@@ -21,7 +21,7 @@ export function parseAgentActionResponse(rawResponse: string): ParsedAgentAction
   if (parsed.input !== undefined && (!parsed.input || typeof parsed.input !== 'object' || Array.isArray(parsed.input))) throw new Error('Tool input must be a JSON object.');
   if (parsed.input && typeof parsed.input === 'object') {
     const entries = Object.entries(parsed.input);
-    if (entries.length > 4) throw new Error('Tool input contains too many fields.');
+    if (entries.length > 6) throw new Error('Tool input contains too many fields.');
     for (const [key, value] of entries) {
       if (key === '__proto__' || key === 'prototype' || key === 'constructor') throw new Error('Unsafe tool input property.');
       if (typeof value !== 'string') throw new Error(`Tool input ${key} must be text.`);
