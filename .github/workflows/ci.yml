@@ -52,7 +52,7 @@ jobs:
         if: runner.os == 'Linux'
         env:
           TAGAI_RUN_BWRAP_INTEGRATION: '1'
-        run: npx tsx --test server/isolatedExecution.integration.test.ts
+        run: npx tsx --test server/isolatedExecution.integration.test.ts server/agentTools.integration.test.ts
 
       - name: Run production browser smoke tests
         if: runner.os == 'Linux'
