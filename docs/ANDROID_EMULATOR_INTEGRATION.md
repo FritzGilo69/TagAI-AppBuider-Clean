@@ -45,9 +45,12 @@ enforced by the Android session manager.
 
 - The returned gateway URL can be opened separately to use the emulator's
   browser-based WebRTC screen and input interface.
-- This first integration performs install and launch. It does not yet stream
-  screenshots or UI hierarchy into the coding-agent repair loop, nor does it
-  automatically stop a session after visual acceptance.
+- Screenshot capture and UI hierarchy retrieval are connected to the agent's
+  visual-review loop. A vision-capable model must be configured for screenshot
+  interpretation; otherwise the hierarchy is retained and the missing vision
+  capability is reported explicitly.
+- The first integration does not automatically stop a session after visual
+  acceptance. Windows Sandbox guest execution remains a separate integration.
 - The Windows emulator still requires its dedicated interactive self-hosted
   Windows Sandbox runner. A hosted CI job cannot provide that visible guest
   desktop.
