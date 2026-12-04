@@ -67,7 +67,7 @@ const TOOL_INPUT_KEYS: Record<AgentToolName, ReadonlySet<string>> = {
   list_skills: new Set(),
   read_skill: new Set(['name']),
   run_check: new Set(['check']),
-  android_emulator: new Set(['operation', 'apkPath', 'packageName']),
+  android_emulator: new Set(['operation', 'apkPath', 'packageName', 'sessionId']),
 };
 
 /** Revalidate untrusted model/tool JSON at the server boundary, independently of the UI parser. */
@@ -97,7 +97,9 @@ export function validateAgentToolInput(tool: AgentToolName, rawInput: unknown): 
   if (tool === 'rag_search' && (!input.query?.trim() || (input.topK !== undefined && (!/^\d+$/.test(input.topK) || Number(input.topK) < 1 || Number(input.topK) > 10)))) throw new Error('rag_search requires a query and an optional topK from 1 to 10.');
   if (tool === 'read_skill' && (!input.name || !/^[a-z0-9][a-z0-9._-]{0,63}$/i.test(input.name))) throw new Error('read_skill requires a valid skill name.');
   if (tool === 'run_check' && !['test', 'build', 'typecheck'].includes(input.check || '')) throw new Error('run_check requires check to be test, build, or typecheck.');
-  if (tool === 'android_emulator' && (input.operation !== 'install_launch' || !input.apkPath || !input.packageName)) throw new Error('android_emulator requires operation=install_launch, apkPath, and packageName.');
+  if (tool === 'android_emulator' && input.operation === 'install_launch' && (!input.apkPath || !input.packageName)) throw new Error('android_emulator install_launch requires apkPath and packageName.');
+  if (tool === 'android_emulator' && input.operation === 'capture' && !input.sessionId) throw new Error('android_emulator capture requires sessionId.');
+  if (tool === 'android_emulator' && !['install_launch', 'capture'].includes(input.operation || '')) throw new Error('android_emulator operation must be install_launch or capture.');
   return input;
 }
 
@@ -172,6 +174,44 @@ export async function runAndroidEmulatorInstallLaunch(
   };
 }
 
+/** Capture bounded screenshot and accessibility hierarchy evidence from an owned session. */
+export async function captureAndroidEmulatorVisualEvidence(
+  sessionId: string,
+  fetchImpl: typeof fetch = fetch,
+  signal?: AbortSignal,
+): Promise<Record<string, unknown>> {
+  if (!/^[0-9a-f-]{36}$/i.test(sessionId)) throw new Error('A valid Android emulator session ID is required.');
+  const { baseUrl, owner } = getAndroidEmulatorConfig();
+  const headers = { 'x-authenticated-user': owner };
+  const get = async (suffix: string, timeoutMs: number) => {
+    const response = await fetchImpl(new URL(`/control/sessions/${sessionId}/${suffix}`, baseUrl), {
+      method: 'GET', headers, signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
+    });
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({})) as Record<string, unknown>;
+      throw new Error(String(payload.error || `Android visual capture failed (HTTP ${response.status}).`));
+    }
+    return response;
+  };
+  const screenshotResponse = await get('screenshot', 45_000);
+  const screenshot = Buffer.from(await screenshotResponse.arrayBuffer());
+  if (screenshot.length < 8 || screenshot.length > 6 * 1024 * 1024 ||
+      screenshot.subarray(0, 8).toString('hex') !== '89504e470d0a1a0a') {
+    throw new Error('Android emulator returned an invalid or oversized PNG screenshot.');
+  }
+  const hierarchyResponse = await get('ui-hierarchy', 45_000);
+  const hierarchy = await hierarchyResponse.text();
+  if (!hierarchy || hierarchy.length > 1_048_576 || !hierarchy.includes('<hierarchy')) {
+    throw new Error('Android emulator returned an invalid or oversized UI hierarchy.');
+  }
+  return {
+    tool: 'android_emulator', success: true, operation: 'capture',
+    sessionId, screenshotBytes: screenshot.length,
+    imageDataUrl: `data:image/png;base64,${screenshot.toString('base64')}`,
+    uiHierarchy: hierarchy.slice(0, 80_000),
+  };
+}
+
 function getProjectRoot(projectPath: string): string {
   const root = assertWriteRoot(projectPath);
   if ('status' in root) throw new Error(root.error);
@@ -236,6 +276,7 @@ export async function executeAgentTool(request: AgentToolRequest): Promise<Recor
   }
 
   if (request.tool === 'android_emulator') {
+    if (input.operation === 'capture') return captureAndroidEmulatorVisualEvidence(input.sessionId, fetch, request.signal);
     return runAndroidEmulatorInstallLaunch(root, { apkPath: input.apkPath, packageName: input.packageName }, fetch, request.signal);
   }
 
