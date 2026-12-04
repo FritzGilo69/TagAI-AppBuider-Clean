@@ -4,7 +4,7 @@
   "version": "1.27.0",
   "type": "module",
   "scripts": {
-    "check-ollama": "pwsh -File check-ollama.ps1",
+    "check-ollama": "powershell -NoProfile -ExecutionPolicy Bypass -File check-ollama.ps1",
     "dev": "tsx server.ts",
     "build": "vite build",
     "build:windows": "scripts\\build-windows-exe.bat",
