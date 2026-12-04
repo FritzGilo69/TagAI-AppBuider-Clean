@@ -12,6 +12,8 @@ Actions read/write permission on `FritzGilo69/Emulator_Windows`. Keep the token
 in the server's environment or deployment secret manager; never put it in a
 project, browser setting, model prompt, or workflow input.
 
+For private application repositories, also configure the `source_repo_token` secret in the `Emulator_Windows` repository with read access to the source repository; the TagAI dispatch token is used only for workflow control.
+
 The Windows emulator repository must have an online, unlocked, interactive
 Windows runner with the `self-hosted`, `windows`, `x64`, and `sandbox`
 labels, Windows Sandbox enabled, and firmware virtualization available. A
