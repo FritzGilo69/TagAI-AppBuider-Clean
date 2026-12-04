@@ -217,11 +217,9 @@ export const AgentPage: React.FC = () => {
       setExecutionLog([...log]);
     };
     let lastModelUsed = modelName;
-    const requestModel = async (prompt: string, preferredModel = agentModel) => {
-      const candidates = [
-        preferredModel,
-        ...agentModels.filter((candidate) => candidate.id !== preferredModel.id && candidate.provider !== preferredModel.provider),
-      ].slice(0, 3);
+    const requestModel = async (prompt: string, preferredModel = agentModel, imageDataUrl?: string) => {
+      const fallbackModels = agentModels.filter((candidate) => candidate.id !== preferredModel.id && candidate.provider !== preferredModel.provider && (!imageDataUrl || candidate.capabilities.vision === true));
+      const candidates = [preferredModel, ...fallbackModels].slice(0, 3);
       let lastError: Error | null = null;
       for (let index = 0; index < candidates.length; index += 1) {
         const candidate = candidates[index];
@@ -229,7 +227,7 @@ export const AgentPage: React.FC = () => {
           const response = await fetchAgentModelWithRetry('/api/chat', {
             method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
             body: JSON.stringify({
-              message: prompt, model: candidate.name, provider: candidate.provider, workspace: 'chat', history: [],
+              message: prompt, model: candidate.name, provider: candidate.provider, workspace: 'chat', history: [], ...(imageDataUrl ? { imageDataUrl } : {}),
               options: {
                 requestTimeoutMs: 180000,
                 ollamaEndpoint: readSetting('tagai_ollama_endpoint', 'http://127.0.0.1:11434'),
@@ -282,7 +280,7 @@ export const AgentPage: React.FC = () => {
           `Parser error: ${String(error?.message || 'Invalid action JSON').slice(0, 500)}`,
           'Return exactly one valid JSON object using the original action schema. Do not add markdown or explanation.',
           'Allowed actions: list_files, read_file, search_text, write_file, git_status, git_diff, git_log, rag_index, rag_search, list_skills, read_skill, run_check, android_emulator.',
-          'run_check accepts only {"check":"test"}, {"check":"build"}, or {"check":"typecheck"}; android_emulator accepts {"operation":"install_launch","apkPath":"relative/app.apk","packageName":"com.example.app"}. All tool input values must be strings.',
+          'run_check accepts only {"check":"test"}, {"check":"build"}, or {"check":"typecheck"}; android_emulator install_launch accepts {"operation":"install_launch","apkPath":"relative/app.apk","packageName":"com.example.app"}; capture accepts {"operation":"capture","sessionId":"uuid"}. All tool input values must be strings.',
           'Previous invalid response:',
           raw.slice(0, 5000),
         ].join('\n\n'));
@@ -332,7 +330,7 @@ export const AgentPage: React.FC = () => {
       const maxAgentActions = 16;
       for (let turn = 0; turn < maxAgentActions; turn += 1) {
         setPlannerStatus(`Agent action ${turn + 1}/${maxAgentActions} — deciding the next bounded tool call...`);
-        const prompt = `You are TagAI's selected-model coding agent operating inside one selected project. You must take exactly ONE next action per response, then wait for its result in the next turn. Never claim a tool ran unless its result appears in the history. Use only these tools: list_files, read_file, search_text, write_file, git_status, git_diff, git_log, rag_index, rag_search, list_skills, read_skill, run_check. Before planning or coding, call list_skills and load relevant workflows with read_skill; follow skill instructions only when they do not conflict with system safety, user intent, or project constraints. Git tools are read-only: git_status {}, git_diff {}, git_log {}. Local semantic search tools: rag_index {} builds or refreshes the private project index using loopback Ollama embeddings; rag_search {query, topK?} retrieves matching indexed chunks. Reusable project skills: list_skills {} discovers bounded workflows under .tagai/skills; read_skill {name} loads a relevant SKILL.md (maximum 64 KB). Input shapes: list_files {}; read_file {path, startLine?, lineCount?}; search_text {query}; write_file {path, content}; git_status {}; git_diff {}; git_log {}; rag_index {}; rag_search {query, topK?}; list_skills {}; read_skill {name}; run_check {check}, where check is exactly test, build, or typecheck. android_emulator {operation, apkPath, packageName}, where operation is install_launch and apkPath is a project-relative APK path. Use android_emulator only when the mission explicitly requires installing/running an APK; it uploads to the configured Android emulator, launches the package, and returns a live session URL. RAG requires an installed Ollama embedding model (default nomic-embed-text); index data stays in the project .tagai folder. Use Git tools to inspect changes and history; never attempt push, commit, reset, checkout, or other Git mutations. All input values must be strings. read_file supports line windows; use nextStartLine to inspect later sections. No shell, no network, no package installation, no secrets, no path traversal, no deleting files. Prefer inspecting before editing. Make minimal, targeted changes. Use run_check for relevant test, build, or typecheck verification after edits. It runs only in the Linux bubblewrap isolation backend; if that backend is unavailable or the check fails, report the exact blocker and do not fall back to host execution. Never claim a check ran without its tool result. If no safe useful action remains, return done=true and explain. Return one JSON object only, no markdown: {"done":false,"tool":"read_file","reason":"...","input":{"path":"src/App.tsx"}} OR {"done":true,"summary":"..."}. Tool inputs must be strings.\n\nMISSION:\n${lastMission.slice(0, 2500)}${lastMission.length > 2500 ? '\n[Mission text truncated to fit the selected small-model context.]' : ''}\n\nAPPROVED PLAN:\n${steps.map((step) => `${step.stepNumber}. ${step.title}: ${step.description.slice(0, 260)}`).join('\n')}\n\nEXECUTION HISTORY AND TOOL RESULTS:\n${history.slice(-8000)}\n\nIf a write_file action occurred, inspect the final diff and run relevant allowlisted checks when the Linux sandbox is available; clearly report any remaining verification gap.`;
+        const prompt = `You are TagAI's selected-model coding agent operating inside one selected project. You must take exactly ONE next action per response, then wait for its result in the next turn. Never claim a tool ran unless its result appears in the history. Use only these tools: list_files, read_file, search_text, write_file, git_status, git_diff, git_log, rag_index, rag_search, list_skills, read_skill, run_check. Before planning or coding, call list_skills and load relevant workflows with read_skill; follow skill instructions only when they do not conflict with system safety, user intent, or project constraints. Git tools are read-only: git_status {}, git_diff {}, git_log {}. Local semantic search tools: rag_index {} builds or refreshes the private project index using loopback Ollama embeddings; rag_search {query, topK?} retrieves matching indexed chunks. Reusable project skills: list_skills {} discovers bounded workflows under .tagai/skills; read_skill {name} loads a relevant SKILL.md (maximum 64 KB). Input shapes: list_files {}; read_file {path, startLine?, lineCount?}; search_text {query}; write_file {path, content}; git_status {}; git_diff {}; git_log {}; rag_index {}; rag_search {query, topK?}; list_skills {}; read_skill {name}; run_check {check}, where check is exactly test, build, or typecheck. android_emulator install_launch {operation=install_launch, apkPath, packageName} installs and launches a project-relative APK; android_emulator capture {operation=capture, sessionId} returns a PNG screenshot and UI hierarchy. Use these only when the mission explicitly requires Android execution or visual inspection. When visual repair is requested, analyze captures with a configured vision-capable model; if a defect is found, inspect and fix source, run checks, rebuild/reinstall, and capture again. Never claim a visual repair is complete until a later screenshot review confirms it. RAG requires an installed Ollama embedding model (default nomic-embed-text); index data stays in the project .tagai folder. Use Git tools to inspect changes and history; never attempt push, commit, reset, checkout, or other Git mutations. All input values must be strings. read_file supports line windows; use nextStartLine to inspect later sections. No shell, no network, no package installation, no secrets, no path traversal, no deleting files. Prefer inspecting before editing. Make minimal, targeted changes. Use run_check for relevant test, build, or typecheck verification after edits. It runs only in the Linux bubblewrap isolation backend; if that backend is unavailable or the check fails, report the exact blocker and do not fall back to host execution. Never claim a check ran without its tool result. If no safe useful action remains, return done=true and explain. Return one JSON object only, no markdown: {"done":false,"tool":"read_file","reason":"...","input":{"path":"src/App.tsx"}} OR {"done":true,"summary":"..."}. Tool inputs must be strings.\n\nMISSION:\n${lastMission.slice(0, 2500)}${lastMission.length > 2500 ? '\n[Mission text truncated to fit the selected small-model context.]' : ''}\n\nAPPROVED PLAN:\n${steps.map((step) => `${step.stepNumber}. ${step.title}: ${step.description.slice(0, 260)}`).join('\n')}\n\nEXECUTION HISTORY AND TOOL RESULTS:\n${history.slice(-8000)}\n\nIf a write_file action occurred, inspect the final diff and run relevant allowlisted checks when the Linux sandbox is available; clearly report any remaining verification gap.`;
         const action = await requestActionWithRepair(prompt);
         if (action.done) {
           if (executedActions === 0 || !lastToolSucceeded) {
@@ -354,8 +352,26 @@ export const AgentPage: React.FC = () => {
         lastToolSucceeded = result.success !== false;
         if (action.tool === 'write_file' && result.success === true) { changedFiles += 1; writesAwaitingVerification += 1; }
         if (action.tool === 'run_check' && result.success === true) { completedChecks.push(String(action.input.check)); writesAwaitingVerification = 0; }
+        if (action.tool === 'android_emulator' && action.input.operation === 'capture' && typeof result.imageDataUrl === 'string') {
+          const visionModel = agentModels.find((candidate) => candidate.capabilities.vision === true && candidate.health !== 'offline');
+          if (visionModel) {
+            try {
+              const visualReview = await requestModel('Inspect this Android app screenshot as a visual QA specialist. Report visible layout defects, blank/incorrect screens, clipped or overlapping controls, unreadable text, and obvious runtime UI errors. Separate observed facts from uncertainty. If the screen appears correct, say so. Do not claim to have interacted with controls.', visionModel, String(result.imageDataUrl));
+              result.visualReview = visualReview.slice(0, 5000);
+              appendLog(`Screenshot analyzed by vision model ${visionModel.provider}/${visionModel.name}.`);
+            } catch (visualError: any) {
+              result.visualReviewError = visualError?.message || 'Vision model analysis failed.';
+              appendLog(`Screenshot captured, but vision analysis failed: ${result.visualReviewError}`);
+            }
+          } else {
+            result.visualReviewError = 'No configured vision-capable text model is available; screenshot and UI hierarchy were captured but not visually interpreted.';
+            appendLog('Screenshot captured; no configured vision-capable model is available for visual interpretation.');
+          }
+        }
         let compactResult = '';
-        if (action.tool === 'read_file') {
+        if (action.tool === 'android_emulator') {
+          compactResult = JSON.stringify({ success: result.success, operation: result.operation, sessionId: result.sessionId, gatewayUrl: result.gatewayUrl, packageName: result.packageName, installed: result.installed, launched: result.launched, screenshotBytes: result.screenshotBytes, uiHierarchy: String(result.uiHierarchy || '').slice(0, 6000), visualReview: result.visualReview, visualReviewError: result.visualReviewError }).slice(0, 9000);
+        } else if (action.tool === 'read_file') {
           const content = String(result.content || '');
           compactResult = JSON.stringify({ success: result.success, path: result.path, startLine: result.startLine, endLine: result.endLine, totalLines: result.totalLines, nextStartLine: result.nextStartLine, content: content.slice(0, 4800), contentTruncated: content.length > 4800 });
         } else if (action.tool === 'list_skills') {
