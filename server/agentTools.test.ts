@@ -16,6 +16,24 @@ function makeProject(): string {
   return root;
 }
 
+test('Android emulator tool validates package names and transport before network access', async () => {
+  const root = makeProject();
+  const previousUrl = process.env.TAGAI_ANDROID_EMULATOR_URL;
+  const previousOwner = process.env.TAGAI_ANDROID_EMULATOR_OWNER;
+  try {
+    fs.writeFileSync(path.join(root, 'demo.apk'), 'not-a-real-apk');
+    process.env.TAGAI_ANDROID_EMULATOR_URL = 'http://example.com';
+    process.env.TAGAI_ANDROID_EMULATOR_OWNER = 'tagai-test-owner';
+    await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'android_emulator', input: { operation: 'install_launch', apkPath: 'demo.apk', packageName: 'invalid-package' } }), /valid Android package name/);
+    await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'android_emulator', input: { operation: 'install_launch', apkPath: 'demo.apk', packageName: 'com.example.demo' } }), /HTTPS \(or HTTP on loopback\)/);
+    await assert.rejects(() => executeAgentTool({ projectPath: root, mode: 'Auto', tool: 'android_emulator', input: { operation: 'install_launch', apkPath: '../outside.apk', packageName: 'com.example.demo' } }), /Path traversal/);
+  } finally {
+    if (previousUrl === undefined) delete process.env.TAGAI_ANDROID_EMULATOR_URL; else process.env.TAGAI_ANDROID_EMULATOR_URL = previousUrl;
+    if (previousOwner === undefined) delete process.env.TAGAI_ANDROID_EMULATOR_OWNER; else process.env.TAGAI_ANDROID_EMULATOR_OWNER = previousOwner;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('Plan permission mode cannot execute even read-only agent tools', async () => {
   const root = makeProject();
   try {
