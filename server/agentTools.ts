@@ -183,7 +183,7 @@ const WINDOWS_EMULATOR_REPOSITORY = 'FritzGilo69/Emulator_Windows';
 const WINDOWS_EMULATOR_WORKFLOW = 'windows-app-regression.yml';
 function getWindowsEmulatorToken(): string {
   const token = process.env.TAGAI_WINDOWS_EMULATOR_TOKEN || '';
-  if (!token || token.length > 4096 || /[\\r\\n]/.test(token)) {
+  if (!token || token.length > 4096 || /[\r\n]/.test(token)) {
     throw new Error('Windows emulator dispatch is not configured. Set TAGAI_WINDOWS_EMULATOR_TOKEN on the TagAI server with Actions read/write permission.');
   }
   return token;
@@ -245,7 +245,7 @@ export async function dispatchWindowsEmulatorRun(input: {
 /** Read only the run belonging to the fixed Windows emulator workflow. */
 export async function getWindowsEmulatorRunStatus(runId: string): Promise<Record<string, unknown>> {
   const token = getWindowsEmulatorToken();
-  if (!/^\\d{1,20}$/.test(runId || '')) throw new Error('runId must be a numeric GitHub Actions run ID.');
+  if (!/^\d{1,20}$/.test(runId || '')) throw new Error('runId must be a numeric GitHub Actions run ID.');
   const run = await windowsApiRequest(`https://api.github.com/repos/${WINDOWS_EMULATOR_REPOSITORY}/actions/runs/${runId}`, token);
   const workflow = await windowsApiRequest(`https://api.github.com/repos/${WINDOWS_EMULATOR_REPOSITORY}/actions/workflows/${WINDOWS_EMULATOR_WORKFLOW}`, token);
   if (Number(run.workflow_id) !== Number(workflow.id)) throw new Error('The supplied run ID does not belong to the Windows emulator workflow.');
