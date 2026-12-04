@@ -15,6 +15,7 @@ import { useApp } from '../../context/AppContext';
 import type { AgentStep, ChatMessage } from '../../types';
 import { parseAgentPlanResponse } from '../../utils/agentPlanner';
 import { parseAgentActionResponse } from '../../utils/agentAction';
+import { fetchAgentModelWithRetry } from '../../utils/agentReliability';
 
 export const AgentPage: React.FC = () => {
   const { allModels, currentProjectPath } = useApp();
@@ -104,7 +105,7 @@ export const AgentPage: React.FC = () => {
     const planningPrompt = `You are TagAI's small-model task planner. Create a concise, verifiable engineering plan for this mission. ${modeInstruction}\n\nImportant: This page is currently plan-only. Do not claim to inspect files, run commands, edit code, execute tools, or complete steps. Every step must include a concrete verification method. Return valid JSON only, no markdown fences, using this exact shape: {"summary":"...","needsClarification":false,"clarifyingQuestions":[],"steps":[{"title":"...","description":"...","verification":"..."}]}. Return 1 to 8 steps.\n\nMission:\n${mission}`;
 
     try {
-      const response = await fetch('/api/chat', {
+      const response = await fetchAgentModelWithRetry('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal: controller.signal,
@@ -213,7 +214,7 @@ export const AgentPage: React.FC = () => {
       setExecutionLog([...log]);
     };
     const requestModel = async (prompt: string) => {
-      const response = await fetch('/api/chat', {
+      const response = await fetchAgentModelWithRetry('/api/chat', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
         body: JSON.stringify({
           message: prompt, model: modelName, provider: agentModel.provider, workspace: 'chat', history: [],
