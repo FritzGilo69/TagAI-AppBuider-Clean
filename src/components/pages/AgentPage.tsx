@@ -218,7 +218,7 @@ export const AgentPage: React.FC = () => {
     };
     let lastModelUsed = modelName;
     const requestModel = async (prompt: string, preferredModel = agentModel, imageDataUrl?: string) => {
-      const fallbackModels = agentModels.filter((candidate) => candidate.id !== preferredModel.id && candidate.provider !== preferredModel.provider && (!imageDataUrl || (candidate.capabilities.vision === true && candidate.isFree)));
+      const fallbackModels = agentModels.filter((candidate) => candidate.id !== preferredModel.id && candidate.provider !== preferredModel.provider && (!imageDataUrl || (candidate.capabilities.vision === true && candidate.isFree && (['Google Gemini', 'Ollama', 'Ollama Cloud'].includes(candidate.provider) || (readSetting('tagai_direct_local_enabled', 'false') === 'true' && candidate.isLocal)))));
       const candidates = [preferredModel, ...fallbackModels].slice(0, 3);
       let lastError: Error | null = null;
       for (let index = 0; index < candidates.length; index += 1) {
@@ -353,7 +353,7 @@ export const AgentPage: React.FC = () => {
         if (action.tool === 'write_file' && result.success === true) { changedFiles += 1; writesAwaitingVerification += 1; }
         if (action.tool === 'run_check' && result.success === true) { completedChecks.push(String(action.input.check)); writesAwaitingVerification = 0; }
         if (action.tool === 'android_emulator' && action.input.operation === 'capture' && typeof result.imageDataUrl === 'string') {
-          const visionModel = agentModels.find((candidate) => candidate.capabilities.vision === true && candidate.isFree && candidate.health !== 'offline');
+          const visionModel = agentModels.find((candidate) => candidate.capabilities.vision === true && candidate.isFree && candidate.health !== 'offline' && (['Google Gemini', 'Ollama', 'Ollama Cloud'].includes(candidate.provider) || (readSetting('tagai_direct_local_enabled', 'false') === 'true' && candidate.isLocal)));
           if (visionModel) {
             try {
               const visualReview = await requestModel('Inspect this Android app screenshot as a visual QA specialist. Report visible layout defects, blank/incorrect screens, clipped or overlapping controls, unreadable text, and obvious runtime UI errors. Separate observed facts from uncertainty. If the screen appears correct, say so. Do not claim to have interacted with controls.', visionModel, String(result.imageDataUrl));
