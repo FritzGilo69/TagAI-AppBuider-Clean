@@ -41,9 +41,9 @@ export async function confirmAgentWriteOnHost(projectPath: string, relativePath:
   }
 
   if (process.platform === 'darwin') {
-    const escaped = message.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+    const appleScriptText = message.split('\\n').map((line) => `"${line.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`).join(' & return & ');
     try {
-      await execFileAsync('osascript', ['-e', `display dialog "${escaped}" with title "TagAI file-write approval" buttons {"Cancel", "Allow"} default button "Cancel" with icon caution`], {
+      await execFileAsync('osascript', ['-e', `display dialog (${appleScriptText}) with title "TagAI file-write approval" buttons {"Cancel", "Allow"} default button "Cancel" with icon caution`], {
         timeout: APPROVAL_TIMEOUT_MS,
         maxBuffer: 16 * 1024,
       });
