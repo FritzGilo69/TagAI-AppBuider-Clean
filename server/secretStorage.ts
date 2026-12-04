@@ -1,8 +1,10 @@
 import { execFileSync } from 'child_process';
 import { createCipheriv, createDecipheriv, randomBytes } from 'crypto';
+import { fileURLToPath } from 'url';
 
 const DPAPI_PREFIX = 'TAGAI-DPAPI-V1:';
 const SECRET_SERVICE_PREFIX = 'TAGAI-SECRET-SERVICE-V1:';
+const MAC_KEYCHAIN_PREFIX = 'TAGAI-MAC-KEYCHAIN-V1:';
 const SECRET_SERVICE_ATTRIBUTES = ['application', 'tagai', 'purpose', 'credential-encryption-key'];
 const DPAPI_SCRIPT = [
   'Add-Type -AssemblyName System.Security',
@@ -42,6 +44,33 @@ function hasSecretTool(): boolean {
  * If Secret Service exists but cannot store/read a secret, persistence fails
  * closed rather than silently writing plaintext.
  */
+function getMacSecretKey(storeId: string): Buffer {
+  if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(storeId)) throw new Error('Invalid macOS Keychain store identifier.');
+  const helper = fileURLToPath(new URL('./keychain-secret.swift', import.meta.url));
+  const args = [helper, 'TagAI Managed Credential Encryption', storeId];
+  const run = (operation: 'lookup' | 'store', input?: Buffer): Buffer => execFileSync('swift', [...args, operation], {
+    input, encoding: 'buffer', windowsHide: true, timeout: 30_000, maxBuffer: 4096,
+  });
+  try {
+    const key = run('lookup');
+    if (key.length !== 32) throw new Error('macOS Keychain credential encryption key has an invalid length.');
+    return key;
+  } catch (error: any) {
+    if (error?.status !== 2) throw error;
+    const key = randomBytes(32);
+    try {
+      run('store', key);
+      return key;
+    } catch (storeError: any) {
+      if (storeError?.status === 3) {
+        const existing = run('lookup');
+        if (existing.length === 32) return existing;
+      }
+      throw storeError;
+    }
+  }
+}
+
 function getLinuxSecretKey(storeId: string): Buffer {
   if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(storeId)) throw new Error('Invalid Secret Service store identifier.');
   if (!hasSecretTool()) throw new Error('Linux Secret Service is unavailable.');
@@ -74,6 +103,13 @@ export function encodeSecretStoreJson(json: string, storeId = 'provider-keys'): 
     const encrypted = runDpapi(Buffer.from(json, 'utf8').toString('base64'), 'protect');
     return DPAPI_PREFIX + encrypted;
   }
+  if (process.platform === 'darwin') {
+    const key = getMacSecretKey(storeId);
+    const iv = randomBytes(12);
+    const cipher = createCipheriv('aes-256-gcm', key, iv);
+    const ciphertext = Buffer.concat([cipher.update(json, 'utf8'), cipher.final()]);
+    return MAC_KEYCHAIN_PREFIX + storeId + ':' + Buffer.concat([iv, cipher.getAuthTag(), ciphertext]).toString('base64');
+  }
   if (process.platform === 'linux' && hasSecretTool()) {
     const key = getLinuxSecretKey(storeId);
     const iv = randomBytes(12);
@@ -92,6 +128,19 @@ export function decodeSecretStoreJson(serialized: string, storeId = 'provider-ke
     const decrypted = runDpapi(serialized.slice(DPAPI_PREFIX.length), 'unprotect');
     return Buffer.from(decrypted, 'base64').toString('utf8');
   }
+  if (serialized.startsWith(MAC_KEYCHAIN_PREFIX)) {
+    if (process.platform !== 'darwin') throw new Error('This credential store requires the macOS Keychain.');
+    const [storedId, encodedPayload] = serialized.slice(MAC_KEYCHAIN_PREFIX.length).split(':');
+    if (storedId !== storeId || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(storedId || '') || !encodedPayload) {
+      throw new Error('Credential store identifier or encrypted payload is invalid.');
+    }
+    const payload = Buffer.from(encodedPayload, 'base64');
+    if (payload.length < 28) throw new Error('Encrypted credential payload is truncated.');
+    const key = getMacSecretKey(storedId);
+    const decipher = createDecipheriv('aes-256-gcm', key, payload.subarray(0, 12));
+    decipher.setAuthTag(payload.subarray(12, 28));
+    return Buffer.concat([decipher.update(payload.subarray(28)), decipher.final()]).toString('utf8');
+  }
   if (serialized.startsWith(SECRET_SERVICE_PREFIX)) {
     if (process.platform !== 'linux') throw new Error('This credential store requires the Linux Secret Service keyring.');
     const [storedId, encodedPayload] = serialized.slice(SECRET_SERVICE_PREFIX.length).split(':');
@@ -109,11 +158,11 @@ export function decodeSecretStoreJson(serialized: string, storeId = 'provider-ke
 }
 
 export function isSecretStoreEncrypted(serialized: string): boolean {
-  return serialized.startsWith(DPAPI_PREFIX) || serialized.startsWith(SECRET_SERVICE_PREFIX);
+  return serialized.startsWith(DPAPI_PREFIX) || serialized.startsWith(SECRET_SERVICE_PREFIX) || serialized.startsWith(MAC_KEYCHAIN_PREFIX);
 }
 
 export function shouldProtectSecretStore(serialized: string): boolean {
   if (isSecretStoreEncrypted(serialized)) return false;
-  if (process.platform === 'win32') return true;
+  if (process.platform === 'win32' || process.platform === 'darwin') return true;
   return process.platform === 'linux' && hasSecretTool();
 }
