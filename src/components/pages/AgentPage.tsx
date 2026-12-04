@@ -16,6 +16,7 @@ import type { AgentStep, ChatMessage } from '../../types';
 import { parseAgentPlanResponse } from '../../utils/agentPlanner';
 import { parseAgentActionResponse } from '../../utils/agentAction';
 import { fetchAgentModelWithRetry } from '../../utils/agentReliability';
+import { runParallelSpecialistReviews } from '../../utils/agentSpecialists';
 
 export const AgentPage: React.FC = () => {
   const { allModels, currentProjectPath } = useApp();
@@ -256,7 +257,13 @@ export const AgentPage: React.FC = () => {
       appendLog(`Checkpoint created: ${checkpointId}`);
 
       const inventory = await callTool('list_files', {});
-      let history = `Project file inventory (first 100 paths):\n${(inventory.files || []).slice(0, 100).join('\n')}`;
+      const inventoryText = (inventory.files || []).slice(0, 100).join('\n');
+      appendLog('Launching architecture, implementation/test, and security specialists in parallel (read-only)...');
+      const specialistReviews = await runParallelSpecialistReviews(lastMission, inventoryText, async (_role, prompt) => requestModel(prompt));
+      for (const review of specialistReviews) {
+        appendLog(review.error ? `Specialist ${review.role} unavailable: ${review.error}` : `Specialist ${review.role} review received.`);
+      }
+      let history = `Project file inventory (first 100 paths):\n${inventoryText}\n\nPARALLEL SPECIALIST REVIEWS (advisory only):\n${specialistReviews.map((review) => `[${review.role}] ${review.error || review.findings}`).join('\n\n')}`;
       let finalSummary = '';
       for (let turn = 0; turn < 8; turn += 1) {
         setPlannerStatus(`Agent action ${turn + 1}/8 — deciding the next bounded tool call...`);
