@@ -61,6 +61,7 @@ import { CinematicMotionCanvas } from '../video/CinematicMotionCanvas';
 import { ComfyVideoPanel } from '../video/ComfyVideoPanel';
 import { ImageGenerationPanel } from '../video/ImageGenerationPanel';
 import { ProjectLanguageIcon } from '../common/ProjectLanguagePicker';
+import { createProjectPreviewFingerprint } from '../../utils/projectPreviewFingerprint';
 
 const ContextualQuickActions: React.FC<{
   workspace: WorkspaceKind;
@@ -132,6 +133,13 @@ const ImportedAppPreview: React.FC<{
     ));
     return flatten(projectFiles);
   }, [projectFiles]);
+
+  // Track actual source changes, not just the number of files. A prompt often
+  // edits an existing component in place, leaving projectFiles.length unchanged.
+  const projectFilesFingerprint = useMemo(
+    () => createProjectPreviewFingerprint(projectFiles),
+    [projectFiles],
+  );
 
   const detectedTarget = useMemo(() => {
     return detectTargetScript('', allProjectFiles, activeChat?.primaryComponentFile);
@@ -292,7 +300,7 @@ const ImportedAppPreview: React.FC<{
     if (!sessionRef.current?.url || previewErrorRef.current) {
       void launchPreviewRef.current?.(true);
     }
-  }, [version, projectFiles.length, isWebProject]);
+  }, [version, projectFiles.length, projectFilesFingerprint, isWebProject]);
 
   const launchPreview = async (confirmed = false) => {
     setLaunching(true);
