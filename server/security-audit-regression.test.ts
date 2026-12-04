@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+
+const root = process.cwd();
+const server = fs.readFileSync(path.join(root, 'server.ts'), 'utf8');
+const packageJson = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+const lock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8'));
+
+test('Ollama model selection never falls back to a different installed model', () => {
+  const start = server.indexOf('function resolveInstalledOllamaModel');
+  const end = server.indexOf('\nfunction isLocalOllamaEndpoint', start);
+  assert.ok(start >= 0 && end > start, 'resolver should exist');
+  const resolver = server.slice(start, end);
+  assert.match(resolver, /selected Ollama model/);
+  assert.doesNotMatch(resolver, /partialMatch|return installedModels\[0\]/);
+  assert.match(resolver, /baseMatches\.length === 1/);
+});
+
+test('MCP route catches unexpected handler rejections', () => {
+  const start = server.indexOf("app.post('/mcp'");
+  const end = server.indexOf("app.get('/mcp'", start);
+  assert.ok(start >= 0 && end > start);
+  assert.match(server.slice(start, end), /try\s*\{/);
+  assert.match(server.slice(start, end), /catch/);
+  assert.match(server.slice(start, end), /-32603/);
+});
+
+test('agent writes require host approval and ignore client approval claims', () => {
+  const start = server.indexOf("app.post('/api/agent/tool'");
+  const end = server.indexOf("app.post('/mcp'", start);
+  assert.ok(start >= 0 && end > start);
+  const route = server.slice(start, end);
+  assert.match(route, /confirmAgentWriteOnHost/);
+  assert.match(route, /approved: hostApproved/);
+  assert.doesNotMatch(route, /req\.body\?\.approved/);
+});
+
+test('model health sweep is observational and does not fabricate latency', () => {
+  const start = server.indexOf('function startModelHealthSweep');
+  const end = server.indexOf('\nfunction resolveWindowsBuildRoot', start);
+  assert.ok(start >= 0 && end > start);
+  const sweep = server.slice(start, end);
+  assert.doesNotMatch(sweep, /ensureOllamaRunning/);
+  assert.doesNotMatch(sweep, /latencyMs:\s*8/);
+  assert.match(sweep, /'unknown', false/);
+});
+
+test('Ollama endpoint normalization rejects non-loopback hosts', () => {
+  const start = server.indexOf('function normalizeOllamaEndpoint');
+  const end = server.indexOf('\nfunction normalizeModelRequestTimeoutMs', start);
+  assert.ok(start >= 0 && end > start);
+  assert.match(server.slice(start, end), /hostname === 'localhost'/);
+  assert.match(server.slice(start, end), /hostname === '127\.0\.0\.1'/);
+  assert.match(server.slice(start, end), /hostname === '::1'/);
+});
+
+test('tsx and esbuild are runtime dependencies in both manifests', () => {
+  for (const name of ['tsx', 'esbuild']) {
+    assert.ok(packageJson.dependencies[name], name + ' should be a production dependency');
+    assert.equal(packageJson.devDependencies[name], undefined, name + ' should not be dev-only');
+    assert.equal(lock.packages[''].dependencies[name], packageJson.dependencies[name]);
+    assert.ok(lock.packages['node_modules/' + name], name + ' should be locked');
+    assert.equal(lock.packages['node_modules/' + name].dev, undefined);
+    assert.equal(lock.packages['node_modules/' + name].devOptional, undefined);
+  }
+});
+
+test('unused Tailwind browser package and autoprefixer are not direct dependencies', () => {
+  assert.equal(packageJson.dependencies['@tailwindcss/browser'], undefined);
+  assert.equal(packageJson.devDependencies.autoprefixer, undefined);
+  assert.equal(lock.packages[''].dependencies['@tailwindcss/browser'], undefined);
+  assert.equal(lock.packages[''].devDependencies.autoprefixer, undefined);
+});
